@@ -1,0 +1,509 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using UnityEditor;
+using UnityEngine;
+
+namespace BluePrince.RoomTools.Editor
+{
+    /// <summary>
+    /// One build step: authored room in, loadable bundle out.
+    ///
+    /// The pass is CLONE -> DERIVE -> STRIP -> EMIT -> BUILD, and the order is
+    /// the design:
+    ///
+    ///   CLONE   nothing is ever done to the author's own scene. An exporter that
+    ///           eats someone's work on a failed export is unshippable, and the
+    ///           strip step below is destructive by nature.
+    ///   DERIVE  door placement is read OFF THE TRANSFORMS, never from typed
+    ///           fields. This is the whole point: the alternative is positioning
+    ///           a door, deleting it, and retyping its coordinates - two sources
+    ///           of truth for one fact, which is exactly how a stale bundle
+    ///           shipped once while the deploy reported success.
+    ///   STRIP   marker components and their objects are removed. Verified to
+    ///           leave NO trace in the built bundle: no MonoScript class, no type
+    ///           name, not even serialised field values.
+    ///   EMIT    manifest as a TextAsset beside the prefab, so a room ships as
+    ///           one file with no sidecar.
+    ///   BUILD   the prefab's dependency closure only - not "everything in a
+    ///           folder", which sweeps in whatever else is lying around.
+    /// </summary>
+    public static class RoomExporter
+    {
+        private const string TempDir = "Assets/_RoomExportTemp";
+        private const string OutDir  = "Bundles";
+
+        [MenuItem("Blue Prince/Export Selected Room")]
+        public static void ExportSelected()
+        {
+            var go = Selection.activeGameObject;
+            var room = go == null ? null : go.GetComponent<BpRoom>();
+            if (room == null)
+            {
+                EditorUtility.DisplayDialog("Blue Prince Room Tools",
+                    "Select the root object of a room - the one carrying the BpRoom component.",
+                    "OK");
+                return;
+            }
+            Export(room);
+        }
+
+        [MenuItem("Blue Prince/Export Selected Room", true)]
+        private static bool ExportSelectedValidate()
+        {
+            var go = Selection.activeGameObject;
+            return go != null && go.GetComponent<BpRoom>() != null;
+        }
+
+        public static bool Export(BpRoom room)
+        {
+            // --- validate before touching anything --------------------------
+            var project = ExportValidation.CheckProject();
+            var roomCheck = ExportValidation.CheckRoom(room);
+            project.LogAll();
+            roomCheck.LogAll();
+
+            if (!project.Ok || !roomCheck.Ok)
+            {
+                Debug.LogError($"[RoomTools] export refused: {project.Errors.Count + roomCheck.Errors.Count} " +
+                               "error(s) above. Nothing was written.");
+                return false;
+            }
+
+            var bundleName = SanitiseBundleName(room.Id);
+
+            // --- CLONE ------------------------------------------------------
+            var clone = Object.Instantiate(room.gameObject);
+            clone.name = room.Id;
+            clone.transform.localPosition = Vector3.zero;
+            clone.transform.localRotation = Quaternion.identity;
+            clone.transform.localScale    = Vector3.one;
+
+            string bundlePath = null;
+            try
+            {
+                // --- DERIVE + STRIP -----------------------------------------
+                var cloneRoom = clone.GetComponent<BpRoom>();
+                var doors = new List<DoorRecord>();
+
+                foreach (var marker in clone.GetComponentsInChildren<BpDoor>(true))
+                {
+                    var rec = DoorRecord.FromMarker(marker, clone.transform, out var err);
+                    if (rec == null)
+                    {
+                        Debug.LogError("[RoomTools] " + err);
+                        return false;
+                    }
+                    doors.Add(rec);
+                }
+
+                var json = BuildManifest(cloneRoom, doors);
+
+                // ASSETS REFERENCED ONLY BY MARKERS, captured BEFORE the strip.
+                //
+                // The bundle's contents come from the PREFAB's dependency
+                // closure, and markers are destroyed before the prefab is saved -
+                // so a mesh that only a BpDoor pointed at leaves no trace and
+                // never ships. The manifest would then name an asset the bundle
+                // does not contain, and the door would quietly fall back to a
+                // placeholder. Nothing errors; the room just looks wrong.
+                //
+                // This did not surface earlier only because the example room
+                // assigns none of these fields.
+                var markerAssets = new List<string>();
+                CollectAsset(markerAssets, cloneRoom.Icon);
+
+                // The per-orientation card variants. Nothing references them - the
+                // API finds them by name at load time - so without this they are
+                // outside the prefab's dependency closure and never ship, and the
+                // room would silently fall back to one icon for all four facings.
+                if (cloneRoom.ExtraIcons != null)
+                    foreach (var extra in cloneRoom.ExtraIcons)
+                        CollectAsset(markerAssets, extra);
+                foreach (var rec in doors)
+                {
+                    CollectAsset(markerAssets, rec.Panel.Mesh);
+                    CollectAsset(markerAssets, rec.Panel.Material);
+                    CollectAsset(markerAssets, rec.Frame.Mesh);
+                    CollectAsset(markerAssets, rec.Frame.Material);
+                    CollectAsset(markerAssets, rec.Handle.Mesh);
+                    CollectAsset(markerAssets, rec.Handle.Material);
+                }
+
+                // Markers go LAST, after every value has been read out of them.
+                foreach (var marker in clone.GetComponentsInChildren<BpDoor>(true))
+                    Object.DestroyImmediate(marker.gameObject);
+                Object.DestroyImmediate(cloneRoom);
+
+                // --- EMIT ---------------------------------------------------
+                if (!AssetDatabase.IsValidFolder(TempDir))
+                    AssetDatabase.CreateFolder("Assets", "_RoomExportTemp");
+
+                var prefabPath   = TempDir + "/" + room.Id + ".prefab";
+
+                // ".manifest.json", NOT ".json". Unity asset names drop only the
+                // last extension, so "<id>.json" and "<id>.prefab" are BOTH named
+                // "<id>" inside the bundle - the loader keeps the first and the
+                // prefab is shadowed by its own manifest. That shipped once: the
+                // room arrived with no geometry and no floor, and the only
+                // symptom was a duplicate-name warning at bundle load. This name
+                // makes the manifest "<id>.manifest", which cannot collide.
+                var manifestPath = TempDir + "/" + room.Id + ".manifest.json";
+
+                File.WriteAllText(manifestPath, json, new UTF8Encoding(false));
+                PrefabUtility.SaveAsPrefabAsset(clone, prefabPath);
+                AssetDatabase.ImportAsset(manifestPath);
+                AssetDatabase.SaveAssets();
+
+                // --- BUILD --------------------------------------------------
+                // Dependency closure of the prefab, plus the manifest. Meshes,
+                // textures and materials the prefab references come along
+                // automatically; nothing else does.
+                var assets = new List<string> { prefabPath, manifestPath };
+
+                // Roots for the closure: the prefab, plus everything the markers
+                // referenced. A material dragged onto a door drags its textures
+                // and shader along the same way a prefab reference would.
+                var roots = new List<string> { prefabPath };
+                roots.AddRange(markerAssets);
+
+                foreach (var root in roots)
+                {
+                    if (!assets.Contains(root) && root != prefabPath) assets.Add(root);
+                    foreach (var dep in AssetDatabase.GetDependencies(root, true))
+                    {
+                        if (dep == prefabPath) continue;
+                        if (dep.EndsWith(".cs")) continue;          // scripts never ship
+                        if (!dep.StartsWith("Assets/")) continue;   // builtin resources
+                        if (!assets.Contains(dep)) assets.Add(dep);
+                    }
+                }
+
+                var outDir = Path.Combine(Directory.GetCurrentDirectory(), OutDir);
+                Directory.CreateDirectory(outDir);
+
+                var build = new AssetBundleBuild[1];
+                build[0].assetBundleName = bundleName;
+                build[0].assetNames      = assets.ToArray();
+
+                var built = BuildPipeline.BuildAssetBundles(
+                    outDir, build,
+                    BuildAssetBundleOptions.ChunkBasedCompression,
+                    BuildTarget.StandaloneWindows64);
+
+                if (built == null)
+                {
+                    Debug.LogError("[RoomTools] BuildAssetBundles returned null - see the console.");
+                    return false;
+                }
+
+                bundlePath = Path.Combine(outDir, bundleName);
+
+                // A readable copy of the manifest beside the bundle. The one the
+                // game reads is sealed inside; this is what an author inspects
+                // when a room does not behave, and what makes a diff meaningful
+                // when only a transform moved.
+                File.WriteAllText(Path.Combine(outDir, room.Id + ".manifest.json"),
+                                  json, new UTF8Encoding(false));
+                Debug.Log($"[RoomTools] exported '{room.Id}' -> {bundlePath}\n" +
+                          $"   bundle name '{bundleName}' (this is the asset NAMESPACE)\n" +
+                          $"   {doors.Count} door(s), {assets.Count} asset(s) in the dependency closure");
+
+                foreach (var w in project.Warnings) { }   // already logged
+                return true;
+            }
+            finally
+            {
+                Object.DestroyImmediate(clone);
+                if (AssetDatabase.IsValidFolder(TempDir))
+                    AssetDatabase.DeleteAsset(TempDir);
+                AssetDatabase.Refresh();
+            }
+        }
+
+        /// <summary>
+        /// A door's placement.
+        ///
+        /// The SIDE is declared on the marker; only the DISTANCES come from the
+        /// transform. That split is deliberate. Inferring the side from position
+        /// meant two doors nudged toward the same wall both became that wall,
+        /// producing a manifest that describes one side twice - detectable, but
+        /// only after the fact. Declaring it makes the case unrepresentable.
+        ///
+        /// Given the side, position still supplies what it is good at:
+        ///     N: inset = +z, offset = +x      S: inset = -z, offset = -x
+        ///     E: inset = +x, offset = -z      W: inset = -x, offset = +z
+        ///
+        /// A NEGATIVE inset means the marker sits on the opposite side from the
+        /// one it declares, which is a contradiction worth refusing rather than
+        /// quietly flipping.
+        /// </summary>
+        private sealed class DoorRecord
+        {
+            public string Direction;
+            public float Inset;
+            public float Offset;
+            public BpDoor Marker;
+
+            /// <summary>Panel, frame and handle art, read off the marker's own
+            /// children. Never null - an absent part is a Part with null
+            /// members, so callers do not each have to nullcheck.</summary>
+            public Part Panel  = new Part();
+            public Part Frame  = new Part();
+            public Part Handle = new Part();
+
+            /// <summary>One art node: a mesh and the material on it.</summary>
+            public sealed class Part
+            {
+                public Mesh Mesh;
+                public Material Material;
+                public bool Present => Mesh != null;
+            }
+
+            public static DoorRecord FromMarker(BpDoor marker, Transform root, out string error)
+            {
+                error = null;
+                var lp = root.InverseTransformPoint(marker.transform.position);
+                var rec = new DoorRecord { Marker = marker, Direction = marker.DirectionCode };
+
+                switch (marker.Wall)
+                {
+                    case BpDoor.Side.North: rec.Inset =  lp.z; rec.Offset =  lp.x; break;
+                    case BpDoor.Side.South: rec.Inset = -lp.z; rec.Offset = -lp.x; break;
+                    case BpDoor.Side.East:  rec.Inset =  lp.x; rec.Offset = -lp.z; break;
+                    default:                rec.Inset = -lp.x; rec.Offset =  lp.z; break;
+                }
+
+                if (rec.Inset <= 0f)
+                {
+                    error = $"door '{marker.name}' declares {marker.Wall} but sits at " +
+                            $"({lp.x:F2}, {lp.z:F2}), which is on the opposite side. " +
+                            "Move it to that wall, or change the Wall setting.";
+                    return null;
+                }
+
+                rec.Panel  = ReadPart(marker, BpDoor.PanelChild);
+                rec.Frame  = ReadPart(marker, BpDoor.FrameChild);
+                rec.Handle = ReadPart(marker, BpDoor.HandleChild);
+                return rec;
+            }
+
+            /// <summary>
+            /// The mesh and material on a named child.
+            ///
+            /// sharedMesh and sharedMaterial, NOT mesh and material: the
+            /// instanced properties would create a runtime copy that has no asset
+            /// path, and the copy would then fail to ship with nothing to say why.
+            /// </summary>
+            private static Part ReadPart(BpDoor marker, string childPrefix)
+            {
+                var part = new Part();
+                var t = marker.FindPart(childPrefix);
+                if (t == null) return part;
+
+                var mf = t.GetComponent<MeshFilter>();
+                if (mf != null) part.Mesh = mf.sharedMesh;
+
+                var mr = t.GetComponent<MeshRenderer>();
+                if (mr != null) part.Material = mr.sharedMaterial;
+
+                return part;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Manifest writing.
+        //
+        // Hand-built rather than JsonUtility: that serialiser cannot omit a
+        // field, and an emitted "icon": "" would be a validation ERROR in the
+        // API rather than the "unset" the author meant.
+        // ------------------------------------------------------------------
+
+        private static string BuildManifest(BpRoom room, List<DoorRecord> doors)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("{");
+            sb.AppendLine("  \"schemaVersion\": 2,");
+
+            // TWO names. engineName, prefabName, roomName and rarity were all
+            // author-facing in schema 1 and are all derived now, so they are not
+            // emitted - writing them would recreate exactly the disagreement
+            // deriving them removed.
+            Str(sb, "id", room.Id);
+            Str(sb, "name", room.Name);
+            Str(sb, "rotatorTarget", room.RotatorTarget);
+            Num(sb, "baseRarity", room.BaseRarity);
+            Num(sb, "roomCount", room.RoomCount);
+            Num(sb, "gemCost", room.GemCost);
+            Bool(sb, "isDeadEnd", room.IsDeadEnd);
+            StrIf(sb, "headline", room.Headline);
+            StrIf(sb, "description", room.Description);
+            StrIf(sb, "typeText", room.TypeText);
+            StrIf(sb, "icon", AssetName(room.Icon));
+
+            sb.Append("  \"pools\": [");
+            for (var i = 0; i < room.Pools.Length; i++)
+            {
+                if (i > 0) sb.Append(", ");
+                sb.Append(Quote(room.Pools[i]));
+            }
+            sb.AppendLine("],");
+
+            // THE ROOM'S OWN CONTENTS. This was missing outright: the exporter
+            // built the prefab, put it in the bundle, and never told the API to
+            // instantiate it - so every exported room arrived as doors and
+            // dead-end markers around an empty void, with the geometry sitting
+            // unreferenced in its own bundle. Nothing logged, because from the
+            // API's side a manifest with no shell is a legal doorway-only room.
+            //
+            // The name is the id because that is what the prefab is saved as.
+            Str(sb, "shell", room.Id);
+            Str(sb, "shellMaterial", room.FallbackMaterial);
+
+            // NO FLOOR BLOCK. The API stopped synthesising floors; the room's own
+            // colliders are the floor, and ExportValidation refuses a room the
+            // player would fall through rather than papering over it with a slab.
+
+            // Room component, with WALLS DERIVED from the door markers. A wall
+            // carrying a door is a Door; everything else is Closed. The game's
+            // own rooms disagree with themselves on this in 9 cases - deriving
+            // makes that class of inconsistency unrepresentable.
+            sb.AppendLine("  \"room\": {");
+            sb.AppendLine($"    \"roomType\": {Quote(room.RoomType)},");
+            sb.AppendLine($"    \"wallNorth\": {Quote(WallFor(doors, room, "N"))},");
+            sb.AppendLine($"    \"wallSouth\": {Quote(WallFor(doors, room, "S"))},");
+            sb.AppendLine($"    \"wallEast\": {Quote(WallFor(doors, room, "E"))},");
+            sb.AppendLine($"    \"wallWest\": {Quote(WallFor(doors, room, "W"))},");
+            sb.AppendLine($"    \"roomSize\": {room.RoomSize:F1},");
+            sb.AppendLine("    \"cornerCase\": false,");
+            sb.AppendLine("    \"randomRotation\": true,");
+            sb.AppendLine("    \"entranceRadius\": 3.0");
+            sb.AppendLine("  },");
+
+            sb.AppendLine("  \"doors\": [");
+            for (var i = 0; i < doors.Count; i++)
+            {
+                var d = doors[i];
+                var m = d.Marker;
+                sb.Append("    { ");
+                sb.Append($"\"direction\": {Quote(d.Direction)}, ");
+                sb.Append($"\"inset\": {d.Inset:F3}, ");
+                sb.Append($"\"offset\": {d.Offset:F3}");
+
+                // Art, from the marker's children rather than from fields.
+                Inline(sb, "panelMesh",      AssetName(d.Panel.Mesh));
+                Inline(sb, "panelMaterial",  AssetName(d.Panel.Material));
+                Inline(sb, "frameMesh",      AssetName(d.Frame.Mesh));
+                Inline(sb, "frameMaterial",  AssetName(d.Frame.Material));
+                Inline(sb, "handleMesh",     AssetName(d.Handle.Mesh));
+                Inline(sb, "handleMaterial", AssetName(d.Handle.Material));
+
+                // Behaviour. Emitted ALWAYS, not only when they differ from
+                // stock: these replaced a door-model NAME, and a manifest that
+                // silently omitted them would read as "this door has no
+                // behaviour" rather than "this door behaves like stock".
+                sb.Append($", \"handleRotation\": {m.HandleRotation:F1}");
+                sb.Append($", \"handleReturnRotation\": {m.HandleReturnRotation:F1}");
+                sb.Append($", \"openVolume\": {m.OpenVolume:F3}");
+                sb.Append($", \"lockedVolume\": {m.LockedVolume:F3}");
+
+                if (m.HandleOffset != Vector3.zero)
+                    sb.Append($", \"handleOffset\": [ {m.HandleOffset.x:F3}, " +
+                              $"{m.HandleOffset.y:F3}, {m.HandleOffset.z:F3} ]");
+                sb.Append(" }");
+                if (i < doors.Count - 1) sb.Append(",");
+                sb.AppendLine();
+            }
+            sb.AppendLine("  ]");
+            sb.AppendLine("}");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Wall type for one side.
+        ///
+        /// Room.Wall* describes OPENINGS, not door objects, and conflating the two
+        /// made DEAD-END ROOMS inexpressible. 47 of the game's 49 dead-end
+        /// templates contain no door object at all - the entrance door belongs to
+        /// the neighbouring room - while still declaring WallSouth = Door. So a
+        /// room with zero door markers is not a sealed box, it is a room whose one
+        /// opening someone else owns.
+        ///
+        /// Deriving walls purely from markers therefore exported a dead end as
+        /// Closed/Closed/Closed/Closed: no entrance, unplaceable, and silent,
+        /// because the "no south door" warning was itself gated behind having at
+        /// least one door.
+        ///
+        /// Hence the doorless case below. South specifically, because rooms are
+        /// authored facing south and rotated on placement - all 101 stock room
+        /// templates declare WallSouth = Door, so there is no author choice here to
+        /// take away.
+        /// </summary>
+        private static string WallFor(List<DoorRecord> doors, BpRoom room, string dir)
+        {
+            if (!room.DeriveWallsFromDoors) return "Closed";
+
+            if (doors.Count == 0)
+                return dir == "S" ? "Door" : "Closed";
+
+            for (var i = 0; i < doors.Count; i++)
+                if (doors[i].Direction == dir) return "Door";
+            return "Closed";
+        }
+
+        /// <summary>
+        /// Record an asset's project path so it can be forced into the bundle.
+        ///
+        /// Skips anything without a path - a builtin mesh like Unity's Cube has
+        /// none and needs none, because the game already has it.
+        /// </summary>
+        private static void CollectAsset(List<string> into, Object asset)
+        {
+            if (asset == null) return;
+            var path = AssetDatabase.GetAssetPath(asset);
+            if (string.IsNullOrEmpty(path)) return;
+            if (!path.StartsWith("Assets/")) return;
+            if (!into.Contains(path)) into.Add(path);
+        }
+
+        private static string AssetName(Object o) => o == null ? null : o.name;
+
+        private static void Str(StringBuilder sb, string k, string v)
+            => sb.AppendLine($"  {Quote(k)}: {Quote(v)},");
+
+        private static void StrIf(StringBuilder sb, string k, string v)
+        {
+            if (!string.IsNullOrWhiteSpace(v)) Str(sb, k, v);
+        }
+
+        private static void Num(StringBuilder sb, string k, int v)
+            => sb.AppendLine($"  {Quote(k)}: {v},");
+
+        private static void Bool(StringBuilder sb, string k, bool v)
+            => sb.AppendLine($"  {Quote(k)}: {(v ? "true" : "false")},");
+
+        private static void Inline(StringBuilder sb, string k, string v)
+        {
+            if (!string.IsNullOrWhiteSpace(v)) sb.Append($", {Quote(k)}: {Quote(v)}");
+        }
+
+        private static string Quote(string s)
+        {
+            if (s == null) return "null";
+            return "\"" + s.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+        }
+
+        /// <summary>
+        /// Bundle names are the ASSET NAMESPACE at runtime, so they must be
+        /// stable and file-system safe. Two bundles sharing a name are rejected
+        /// outright by the loader.
+        /// </summary>
+        private static string SanitiseBundleName(string id)
+        {
+            var sb = new StringBuilder();
+            foreach (var c in id.ToLowerInvariant())
+                sb.Append(char.IsLetterOrDigit(c) || c == '-' || c == '_' ? c : '-');
+            return sb.ToString();
+        }
+    }
+}

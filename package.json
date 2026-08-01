@@ -1,0 +1,9 @@
+{
+  "name": "com.cecilarmitais.blueprince-roomtools",
+  "version": "0.1.0",
+  "displayName": "Blue Prince Room Tools",
+  "description": "Author custom Blue Prince rooms in Unity and export them as a single AssetBundle for BluePrinceAPI. Place doors and contents visually; the exporter strips the authoring markers and writes the manifest from their transforms, so coordinates are never typed twice.",
+  "unity": "6000.0",
+  "author": { "name": "CecilArmitais" },
+  "keywords": [ "blue-prince", "modding", "assetbundle" ]
+}

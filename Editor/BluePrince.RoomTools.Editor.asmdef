@@ -1,0 +1,7 @@
+{
+  "name": "BluePrince.RoomTools.Editor",
+  "rootNamespace": "BluePrince.RoomTools.Editor",
+  "references": [ "BluePrince.RoomTools.Runtime" ],
+  "includePlatforms": [ "Editor" ],
+  "autoReferenced": true
+}

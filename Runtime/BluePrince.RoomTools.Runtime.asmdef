@@ -1,0 +1,7 @@
+{
+  "name": "BluePrince.RoomTools.Runtime",
+  "rootNamespace": "BluePrince.RoomTools",
+  "references": [],
+  "includePlatforms": [],
+  "autoReferenced": true
+}
