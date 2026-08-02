@@ -120,6 +120,20 @@ namespace BluePrince.RoomTools.Editor
                 if (cloneRoom.ExtraIcons != null)
                     foreach (var extra in cloneRoom.ExtraIcons)
                         CollectAsset(markerAssets, extra);
+
+                // PlayMaker documents. Same reasoning as the icons: nothing in the
+                // prefab references them - the API looks them up by name at load -
+                // so without this they sit outside the dependency closure and never
+                // ship, and the room would register with no FSM and no error.
+                //
+                // Read from the CLONE's marker before the strip, like everything
+                // else here.
+                if (cloneRoom.Fsms != null)
+                    foreach (var e in cloneRoom.Fsms)
+                        CollectAsset(markerAssets, e.Document);
+                if (cloneRoom.ArrayLists != null)
+                    foreach (var e in cloneRoom.ArrayLists)
+                        CollectAsset(markerAssets, e.Document);
                 foreach (var rec in doors)
                 {
                     CollectAsset(markerAssets, rec.Panel.Mesh);
@@ -414,9 +428,101 @@ namespace BluePrince.RoomTools.Editor
                 if (i < doors.Count - 1) sb.Append(",");
                 sb.AppendLine();
             }
-            sb.AppendLine("  ]");
+            // The doors array closes here, but PlayMaker sections may follow, so
+            // whether it takes a trailing comma depends on what comes next.
+            var playMaker = BuildPlayMakerSections(room);
+            sb.AppendLine(playMaker.Length > 0 ? "  ]," : "  ]");
+            if (playMaker.Length > 0) sb.Append(playMaker);
             sb.AppendLine("}");
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// The `fsms` and `arrayLists` blocks, or empty if the room declares none.
+        ///
+        /// Targets are written RELATIVE TO THE ROOM ROOT. Relative rather than
+        /// absolute so a path survives the room being renamed and never depends on
+        /// what the loader decides to call the prefab - and because the author
+        /// dragged a Transform rather than typing a string, a renamed object cannot
+        /// leave a stale path behind.
+        ///
+        /// The two lists are independent. Nothing here pairs an FSM with a proxy:
+        /// a proxy can serve several FSMs, an FSM can read proxies it does not own
+        /// (the game's own item rig reads inventory lists off a global object), and
+        /// either can appear alone.
+        /// </summary>
+        private static string BuildPlayMakerSections(BpRoom room)
+        {
+            var hasFsms   = room.Fsms       != null && room.Fsms.Length       > 0;
+            var hasArrays = room.ArrayLists != null && room.ArrayLists.Length > 0;
+            if (!hasFsms && !hasArrays) return string.Empty;
+
+            var sb = new StringBuilder();
+
+            if (hasFsms)
+            {
+                sb.AppendLine(hasArrays ? "  \"fsms\": [" : "  \"fsms\": [");
+                for (var i = 0; i < room.Fsms.Length; i++)
+                {
+                    var e = room.Fsms[i];
+                    sb.Append("    { \"document\": ");
+                    sb.Append(Quote(AssetName(e.Document)));
+                    sb.Append(", \"target\": ");
+                    sb.Append(Quote(RelativePath(room.transform, e.Target)));
+                    sb.Append(" }");
+                    sb.AppendLine(i < room.Fsms.Length - 1 ? "," : "");
+                }
+                sb.AppendLine(hasArrays ? "  ]," : "  ]");
+            }
+
+            if (hasArrays)
+            {
+                sb.AppendLine("  \"arrayLists\": [");
+                for (var i = 0; i < room.ArrayLists.Length; i++)
+                {
+                    var e = room.ArrayLists[i];
+                    sb.Append("    { \"document\": ");
+                    sb.Append(Quote(AssetName(e.Document)));
+                    sb.Append(", \"target\": ");
+                    sb.Append(Quote(RelativePath(room.transform, e.Target)));
+                    sb.Append(" }");
+                    sb.AppendLine(i < room.ArrayLists.Length - 1 ? "," : "");
+                }
+                sb.AppendLine("  ]");
+            }
+
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Slash-separated path from <paramref name="root"/> down to
+        /// <paramref name="t"/>. Empty string means the root itself.
+        ///
+        /// Returns empty for a target outside the room too. That is not silent:
+        /// ExportValidation refuses the export before this runs, so reaching here
+        /// with a stray target is impossible by the time it matters.
+        /// </summary>
+        private static string RelativePath(Transform root, Transform t)
+        {
+            // NOTHING dragged means the room object the GAME addresses - the one it
+            // sends Begin to. An FSM that must hear a game event goes there.
+            if (t == null || root == null) return string.Empty;
+
+            // The author's OWN root is a different place, and needs its own spelling
+            // or it would be indistinguishable from the above.
+            if (t == root) return ".";
+
+            var parts = new List<string>();
+            var cur = t;
+            var guard = 0;
+            while (cur != null && cur != root && guard < 32)
+            {
+                parts.Insert(0, cur.name);
+                cur = cur.parent;
+                guard++;
+            }
+            if (cur != root) return string.Empty;   // not under the room
+            return string.Join("/", parts.ToArray());
         }
 
         /// <summary>

@@ -143,6 +143,56 @@ namespace BluePrince.RoomTools
                  "obviously wrong beats quietly untextured.")]
         public string FallbackMaterial = "Bequest__MasterMaterial";
 
+        [Header("PlayMaker")]
+
+        [Tooltip("PlayMaker FSMs to install on this room at load.\n\n" +
+                 "The document is a TextAsset holding JSON that BluePrinceAPI's FSM " +
+                 "exporter produced - export a stock room's FSM from the running " +
+                 "game and edit it. The target is the object in THIS room that " +
+                 "should carry it; leave it empty for the room root.\n\n" +
+                 "ORDER MATTERS when two FSMs share a target. A PlayMaker reference " +
+                 "to another FSM encodes a name AND an ordinal, and the ordinal is " +
+                 "attach order - so two same-named FSMs on one object resolve by the " +
+                 "order they appear here.")]
+        public FsmEntry[] Fsms;
+
+        [Tooltip("PlayMaker ArrayList proxies to build on this room at load.\n\n" +
+                 "These cannot ship inside the bundle: the component is a game type " +
+                 "this project does not have, and a GameObject list points at " +
+                 "objects that do not exist until the game runs. So the document " +
+                 "NAMES its contents and the API resolves them live.\n\n" +
+                 "Nothing pairs these with the FSM list. A proxy can serve several " +
+                 "FSMs, an FSM can use proxies it does not own, and either can " +
+                 "appear alone - the target is what places them.")]
+        public ArrayListEntry[] ArrayLists;
+
+        /// <summary>One FSM document and the object in this room that should carry it.</summary>
+        [System.Serializable]
+        public struct FsmEntry
+        {
+            [Tooltip("TextAsset holding the FSM JSON.")]
+            public TextAsset Document;
+
+            [Tooltip("Object in this room to install it on. EMPTY means the room root.\n\n" +
+                     "Dragged, not typed - the exporter converts it to a path, so a " +
+                     "renamed object can never leave a stale string behind.")]
+            public Transform Target;
+        }
+
+        /// <summary>One proxy document and the object in this room that should carry it.</summary>
+        [System.Serializable]
+        public struct ArrayListEntry
+        {
+            [Tooltip("TextAsset holding the proxy JSON: a referenceName, a " +
+                     "preFillType, and the item references.")]
+            public TextAsset Document;
+
+            [Tooltip("Object in this room to build it on. EMPTY means the room root.\n\n" +
+                     "An FSM reading a proxy with 'UseOwner' needs it on the SAME " +
+                     "object as the FSM.")]
+            public Transform Target;
+        }
+
         /// <summary>Room footprint, so contents can be placed against the same
         /// 10x10 the game uses.</summary>
         private void OnDrawGizmosSelected()

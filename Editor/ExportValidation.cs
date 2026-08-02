@@ -109,6 +109,7 @@ namespace BluePrince.RoomTools.Editor
             }
 
             CheckWalkable(r, room);
+            CheckPlayMaker(r, room);
 
             var doorDirs = new HashSet<string>();
             foreach (var d in doors)
@@ -315,6 +316,65 @@ namespace BluePrince.RoomTools.Editor
                 Debug.Log($"[RoomTools] walkable: {pct:F0}% of the footprint has collision " +
                           $"({hits}/{total} samples).");
             }
+        }
+
+        /// <summary>
+        /// The FSM and ArrayList entries.
+        ///
+        /// Every rule here catches something that would otherwise ship and fail
+        /// SILENTLY or confusingly at load, which is the bar for a validation rule
+        /// in this project - a mistake you can see in the editor does not need one.
+        /// </summary>
+        private static void CheckPlayMaker(Result r, BpRoom room)
+        {
+            if (room.Fsms != null)
+                for (var i = 0; i < room.Fsms.Length; i++)
+                {
+                    var e = room.Fsms[i];
+                    if (e.Document == null)
+                    {
+                        r.Error($"Fsms[{i}] has no document. An empty slot exports as a " +
+                                "manifest entry naming nothing, and the room is refused at load.");
+                        continue;
+                    }
+                    CheckShippable(r, e.Document, $"Fsms[{i}] document");
+                    CheckTargetInRoom(r, room, e.Target, $"Fsms[{i}] ('{e.Document.name}')");
+                }
+
+            if (room.ArrayLists != null)
+                for (var i = 0; i < room.ArrayLists.Length; i++)
+                {
+                    var e = room.ArrayLists[i];
+                    if (e.Document == null)
+                    {
+                        r.Error($"ArrayLists[{i}] has no document.");
+                        continue;
+                    }
+                    CheckShippable(r, e.Document, $"ArrayLists[{i}] document");
+                    CheckTargetInRoom(r, room, e.Target, $"ArrayLists[{i}] ('{e.Document.name}')");
+                }
+        }
+
+        /// <summary>
+        /// A target must be the room root or something under it.
+        ///
+        /// Left unchecked, a stray target exports as an EMPTY path, which the
+        /// loader reads as "the room root" - so the FSM would install, on the wrong
+        /// object, with no error anywhere. Silently wrong beats loudly broken only
+        /// in the wrong direction.
+        /// </summary>
+        private static void CheckTargetInRoom(Result r, BpRoom room, Transform target, string what)
+        {
+            if (target == null) return;                 // empty means the root, and that is legal
+
+            var cur = target;
+            var guard = 0;
+            while (cur != null && cur != room.transform && guard < 64) { cur = cur.parent; guard++; }
+            if (cur == room.transform) return;
+
+            r.Error($"{what} targets '{target.name}', which is not inside this room. It would " +
+                    "export as an empty path, which the loader reads as the room ROOT - so the " +
+                    "FSM would install on the wrong object and nothing would report it.");
         }
 
         /// <summary>
