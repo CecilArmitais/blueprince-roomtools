@@ -2,7 +2,7 @@
   "name": "com.cecilarmitais.blueprince-roomtools",
   "version": "0.1.0",
   "displayName": "Blue Prince Room Tools",
-  "description": "Author custom Blue Prince rooms in Unity and export them as a single AssetBundle for BluePrinceAPI. Place doors and contents visually; the exporter strips the authoring markers and writes the manifest from their transforms, so coordinates are never typed twice.",
+  "description": "Author custom Blue Prince rooms in Unity and export them as a single AssetBundle for BluePrinceAPI. Doors and contents are ordinary authored objects that ship inside the room prefab; the exporter derives the manifest from their transforms - a door's side from its world Y rotation, its position from where you put it - so no coordinate is ever typed twice.",
   "unity": "6000.0",
   "author": { "name": "CecilArmitais" },
   "keywords": [ "blue-prince", "modding", "assetbundle" ]
