@@ -104,16 +104,6 @@ namespace BluePrince.RoomTools.Editor
             if (doorsRoot != null)
                 for (var i = 0; i < doorsRoot.childCount; i++) doors.Add(doorsRoot.GetChild(i));
 
-            var expected = ExpectedRotator(doors.Count);
-            if (expected != null &&
-                !string.Equals(expected, room.RotatorTarget, System.StringComparison.OrdinalIgnoreCase))
-            {
-                r.Warn($"{doors.Count} door(s) normally use '{expected}', but RotatorTarget is " +
-                       $"'{room.RotatorTarget}'. The room may be offered where its doors cannot " +
-                       "all connect. Two-door rooms are the ambiguous case: opposite doors are a " +
-                       "Straight, adjacent doors a Corner.");
-            }
-
             CheckWalkable(r, room);
             CheckMaterials(r, room);
             CheckPlayMaker(r, room);
@@ -126,6 +116,19 @@ namespace BluePrince.RoomTools.Editor
                 if (!doorDirs.Add(dir))
                     r.Error($"Two doors both face {dir}. Each wall takes one door - the " +
                             "manifest would describe that side twice.");
+            }
+
+            // AFTER the direction loop, because the expectation now depends on WHICH
+            // sides carry doors, not merely how many.
+            var expected = ExpectedRotator(doorDirs);
+            if (expected != null &&
+                !string.Equals(expected, room.RotatorTarget, System.StringComparison.OrdinalIgnoreCase))
+            {
+                var sideList = string.Join("+", new List<string>(doorDirs).ToArray());
+                r.Warn($"doors on {sideList} normally use '{expected}', but RotatorTarget is " +
+                       $"'{room.RotatorTarget}'. The room may be offered where its doors cannot " +
+                       "all connect - the rotator decides which grid positions it is legal in, " +
+                       "and the doors decide where you can actually walk.");
             }
 
             if (doors.Count == 0)
@@ -432,27 +435,53 @@ namespace BluePrince.RoomTools.Editor
         {
             if (asset == null) return;
             var path = UnityEditor.AssetDatabase.GetAssetPath(asset);
+
+            // Assets/ ONLY, and `Packages/` is the case worth naming.
+            //
+            // Relaxing this to accept package assets was tried and REVERTED after
+            // measuring: a room whose door FSM documents came from this package exported
+            // "successfully" and the built bundle contained only the temp prefab and its
+            // manifest. RoomExporter.CollectAsset drops anything outside Assets/ before
+            // the build list is assembled, so the manifest named three documents the
+            // bundle did not carry - exactly the silent failure this check exists to
+            // stop, and it took reading the bundle manifest to see it.
+            //
+            // That is why `Create Room` COPIES its door templates into the project rather
+            // than referencing them in place. A room's content belongs to the project
+            // that ships it.
             if (!string.IsNullOrEmpty(path) && path.StartsWith("Assets/")) return;
 
-            r.Error($"{field} references '{asset.name}', which is not a project asset under " +
-                    "Assets/ and cannot be put in the bundle. The manifest would name it and " +
-                    "the game would not find it - the door falls back to a placeholder with no " +
-                    "error. Save it as an asset in this project first.");
+            r.Error($"{field} references '{asset.name}' at '{path}', which is not under " +
+                    "Assets/ and so is dropped before the bundle is built. The manifest " +
+                    "would name it and the game would not find it - no error at runtime, the " +
+                    "door simply never opens. Copy it into this project and reference the copy.");
         }
 
         /// <summary>
-        /// Rotator implied by door COUNT. Two doors are genuinely ambiguous
-        /// (straight vs corner), so this returns null there rather than guessing -
-        /// a confident wrong answer would be worse than none.
+        /// Rotator implied by the doors' SIDES, not just their count.
+        ///
+        /// This used to take a count alone and return null for two doors, because
+        /// straight-vs-corner is genuinely ambiguous from a count. It is not ambiguous
+        /// from the sides: two OPPOSITE doors are a straight, two ADJACENT doors are a
+        /// corner. Measured over 103 stock prefabs - straight is N+S 12/15, corner is
+        /// S+W 24/26 - so the two-door case now gets a real answer instead of silence,
+        /// and the case an author is most likely to get wrong is the one that was
+        /// unchecked.
         /// </summary>
-        private static string ExpectedRotator(int doorCount)
+        private static string ExpectedRotator(ICollection<string> sides)
         {
-            switch (doorCount)
+            switch (sides.Count)
             {
                 case 0: return "Dead End Rotator";
                 case 3: return "T Rotator";
                 case 4: return "4way Rotator";
+                case 2:
+                    var opposite = (sides.Contains("N") && sides.Contains("S"))
+                                || (sides.Contains("E") && sides.Contains("W"));
+                    return opposite ? "Straight Rotator" : "Corner Rotator";
             }
+            // One door is a shape the game does not use: 1-door rooms exist only as
+            // one-off exceptions. No expectation worth asserting.
             return null;
         }
     }

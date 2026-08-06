@@ -1,0 +1,11 @@
+{
+  "schema": 2,
+  "name": "FSM",
+  "startState": null,
+  "description": null,
+  "component": { "enabled": true, "template": "doorfsm-new" },
+  "events": [],
+  "variables": [],
+  "globalTransitions": [],
+  "states": []
+}
