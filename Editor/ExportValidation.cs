@@ -109,6 +109,7 @@ namespace BluePrince.RoomTools.Editor
             }
 
             CheckWalkable(r, room);
+            CheckMaterials(r, room);
             CheckPlayMaker(r, room);
 
             var doorDirs = new HashSet<string>();
@@ -316,6 +317,57 @@ namespace BluePrince.RoomTools.Editor
                 Debug.Log($"[RoomTools] walkable: {pct:F0}% of the footprint has collision " +
                           $"({hits}/{total} samples).");
             }
+        }
+
+        /// <summary>
+        /// Renderers with no material.
+        ///
+        /// A MeshRenderer exists to draw something; one with an empty slot cannot. There
+        /// is no legitimate finished state for it - invisible geometry ships as a
+        /// Collider with no renderer at all - so this is either work in progress or a
+        /// mistake, and either way the author should hear it here rather than in game.
+        ///
+        /// It is a WARNING, not an error, because blocking a room out before its art
+        /// exists is a real stage of the work - the same reasoning as the missing door
+        /// panel above.
+        ///
+        /// Two things make it worth having rather than leaning on the runtime fallback:
+        ///
+        ///   - A bare renderer is INVISIBLE IN THE EDITOR. Unity draws nothing for an
+        ///     empty material array, so an author can lose a floor or a bench from the
+        ///     scene view and not know why. That is not hypothetical: this room's floor,
+        ///     two pillars and bench were invisible for some time and read as the editor
+        ///     wiping objects on reload.
+        ///   - The runtime fallback only inspects slot 0, so a multi-material mesh with
+        ///     a filled slot 0 and an empty slot 1 is skipped entirely and ships broken.
+        ///     This walks EVERY slot, which makes it strictly stronger than the safety
+        ///     net it backs up.
+        /// </summary>
+        private static void CheckMaterials(Result r, BpRoom room)
+        {
+            var bare = new List<string>();
+
+            foreach (var mr in room.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                var mats = mr.sharedMaterials;
+                if (mats == null || mats.Length == 0) { bare.Add(mr.name); continue; }
+
+                for (var i = 0; i < mats.Length; i++)
+                {
+                    if (mats[i] != null) continue;
+                    bare.Add(mats.Length == 1 ? mr.name : $"{mr.name} (slot {i})");
+                    break;
+                }
+            }
+
+            if (bare.Count == 0) return;
+
+            r.Warn($"{bare.Count} renderer(s) have no material and will ship with the " +
+                   $"fallback '{room.FallbackMaterial}': {string.Join(", ", bare.ToArray())}. " +
+                   "They are also INVISIBLE in the editor - Unity draws nothing for an empty " +
+                   "material slot - so a room can look emptier here than it is. The fallback " +
+                   "is a game atlas chosen to look obviously wrong on unauthored UVs, which is " +
+                   "what a fallback should do; assign a material if you meant these to be seen.");
         }
 
         /// <summary>
