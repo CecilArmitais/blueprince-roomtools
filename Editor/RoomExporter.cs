@@ -86,15 +86,23 @@ namespace BluePrince.RoomTools.Editor
                 var cloneRoom = clone.GetComponent<BpRoom>();
                 var doors = new List<DoorRecord>();
 
-                foreach (var marker in clone.GetComponentsInChildren<BpDoor>(true))
+                // DOORS ARE THE AUTHORED OBJECTS, direct children of _GAMEPLAY/_DOORS.
+                // Direction comes off their world Y rotation - the game's own rule -
+                // rather than from a marker component declaring it separately. See
+                // DoorRecord.FromAuthored.
+                var doorsRoot = clone.transform.Find(DoorRecord.DoorsPath);
+                if (doorsRoot != null)
                 {
-                    var rec = DoorRecord.FromMarker(marker, clone.transform, out var err);
-                    if (rec == null)
+                    for (var i = 0; i < doorsRoot.childCount; i++)
                     {
-                        Debug.LogError("[RoomTools] " + err);
-                        return false;
+                        var rec = DoorRecord.FromAuthored(doorsRoot.GetChild(i), clone.transform, out var err);
+                        if (rec == null)
+                        {
+                            Debug.LogError("[RoomTools] " + err);
+                            return false;
+                        }
+                        doors.Add(rec);
                     }
-                    doors.Add(rec);
                 }
 
                 var json = BuildManifest(cloneRoom, doors);
@@ -134,15 +142,12 @@ namespace BluePrince.RoomTools.Editor
                 if (cloneRoom.ArrayLists != null)
                     foreach (var e in cloneRoom.ArrayLists)
                         CollectAsset(markerAssets, e.Document);
-                foreach (var rec in doors)
-                {
-                    CollectAsset(markerAssets, rec.Panel.Mesh);
-                    CollectAsset(markerAssets, rec.Panel.Material);
-                    CollectAsset(markerAssets, rec.Frame.Mesh);
-                    CollectAsset(markerAssets, rec.Frame.Material);
-                    CollectAsset(markerAssets, rec.Handle.Mesh);
-                    CollectAsset(markerAssets, rec.Handle.Material);
-                }
+                // NO door-art harvesting any more. It existed because a BpDoor marker's
+                // Panel/Frame/Handle children were destroyed by the strip below, so
+                // anything only they referenced fell out of the prefab's dependency
+                // closure and never shipped. Authored doors are ordinary objects INSIDE
+                // the prefab, so their meshes and materials are in the closure the same
+                // way the floor's are - nothing to rescue.
 
                 // Markers go LAST, after every value has been read out of them.
                 foreach (var marker in clone.GetComponentsInChildren<BpDoor>(true))
@@ -257,7 +262,7 @@ namespace BluePrince.RoomTools.Editor
             public string Direction;
             public float Inset;
             public float Offset;
-            public BpDoor Marker;
+            public Transform Authored;
 
             /// <summary>Panel, frame and handle art, read off the marker's own
             /// children. Never null - an absent part is a Part with null
@@ -274,31 +279,78 @@ namespace BluePrince.RoomTools.Editor
                 public bool Present => Mesh != null;
             }
 
-            public static DoorRecord FromMarker(BpDoor marker, Transform root, out string error)
+            /// <summary>Container the authored doors live under. Direct children only.</summary>
+            public const string DoorsPath = "_GAMEPLAY/_DOORS";
+
+            /// <summary>
+            /// Read a door off the AUTHORED object, using the game's own rule.
+            ///
+            /// Direction comes from WORLD Y ROTATION, because that is what the game
+            /// reads: `Door Code`'s FSM does GetRotation(space: World).yAngle into a
+            /// FloatCompare against 180 / 270 / 0 / 90 at tolerance 30, for
+            /// North / East / South / West. Deriving it the same way means our manifest
+            /// cannot disagree with what the door will actually do.
+            ///
+            /// This replaces a `BpDoor` marker component that declared its own Wall and
+            /// position. That was a SECOND SOURCE OF TRUTH: the marker said one thing,
+            /// the authored door under _GAMEPLAY/_DOORS did another, and nothing checked
+            /// they matched. It also fed a generated-door path that the hierarchy
+            /// collapse deleted, so its Panel/Frame/Handle children and its four tuning
+            /// traits described a build step that no longer existed - which is why every
+            /// export warned about placeholder slabs for doors that had real art.
+            ///
+            /// The 30-degree band is the game's, not ours, and is deliberately generous:
+            /// an author eyeballing a rotation lands inside it easily, and rejecting
+            /// 89.4 degrees would invent a stricter contract than the game has. The GAPS
+            /// are what matter - 30-60, 120-150, 210-240, 300-330 match none of the four
+            /// compares, so the FSM falls through silently and the door is a door on no
+            /// side at all. 45 degrees is squarely in a gap, and 45 is what someone
+            /// reaches for putting a door in a corner.
+            /// </summary>
+            public static DoorRecord FromAuthored(Transform door, Transform root, out string error)
             {
                 error = null;
-                var lp = root.InverseTransformPoint(marker.transform.position);
-                var rec = new DoorRecord { Marker = marker, Direction = marker.DirectionCode };
 
-                switch (marker.Wall)
+                var y = door.eulerAngles.y;
+                while (y <    0f) y += 360f;
+                while (y >= 360f) y -= 360f;
+
+                string dir;
+                if      (y <  30f || y > 330f)      dir = "S";
+                else if (y > 150f && y < 210f)      dir = "N";
+                else if (y >  60f && y < 120f)      dir = "W";
+                else if (y > 240f && y < 300f)      dir = "E";
+                else
                 {
-                    case BpDoor.Side.North: rec.Inset =  lp.z; rec.Offset =  lp.x; break;
-                    case BpDoor.Side.South: rec.Inset = -lp.z; rec.Offset = -lp.x; break;
-                    case BpDoor.Side.East:  rec.Inset =  lp.x; rec.Offset = -lp.z; break;
-                    default:                rec.Inset = -lp.x; rec.Offset =  lp.z; break;
+                    error = $"door '{door.name}' has a world Y rotation of {y:F1}, which is " +
+                            "not within 30 degrees of a cardinal. The game reads direction from " +
+                            "this rotation alone, comparing against 180 / 270 / 0 / 90 at " +
+                            "tolerance 30, so a value in the gaps (30-60, 120-150, 210-240, " +
+                            "300-330) matches nothing and the door silently serves no side. " +
+                            "Rotate it to face the wall it belongs to.";
+                    return null;
+                }
+
+                var lp  = root.InverseTransformPoint(door.position);
+                var rec = new DoorRecord { Authored = door, Direction = dir };
+
+                switch (dir)
+                {
+                    case "N": rec.Inset =  lp.z; rec.Offset =  lp.x; break;
+                    case "S": rec.Inset = -lp.z; rec.Offset = -lp.x; break;
+                    case "E": rec.Inset =  lp.x; rec.Offset = -lp.z; break;
+                    default:  rec.Inset = -lp.x; rec.Offset =  lp.z; break;
                 }
 
                 if (rec.Inset <= 0f)
                 {
-                    error = $"door '{marker.name}' declares {marker.Wall} but sits at " +
-                            $"({lp.x:F2}, {lp.z:F2}), which is on the opposite side. " +
-                            "Move it to that wall, or change the Wall setting.";
+                    error = $"door '{door.name}' is rotated to face {dir} but sits at " +
+                            $"({lp.x:F2}, {lp.z:F2}), which is on the opposite wall. The game " +
+                            "will treat it as a {dir} door wherever it is, so move it to that " +
+                            "wall or turn it to face the one it is on.";
                     return null;
                 }
 
-                rec.Panel  = ReadPart(marker, BpDoor.PanelChild);
-                rec.Frame  = ReadPart(marker, BpDoor.FrameChild);
-                rec.Handle = ReadPart(marker, BpDoor.HandleChild);
                 return rec;
             }
 
@@ -398,32 +450,28 @@ namespace BluePrince.RoomTools.Editor
             for (var i = 0; i < doors.Count; i++)
             {
                 var d = doors[i];
-                var m = d.Marker;
                 sb.Append("    { ");
                 sb.Append($"\"direction\": {Quote(d.Direction)}, ");
                 sb.Append($"\"inset\": {d.Inset:F3}, ");
                 sb.Append($"\"offset\": {d.Offset:F3}");
 
-                // Art, from the marker's children rather than from fields.
-                Inline(sb, "panelMesh",      AssetName(d.Panel.Mesh));
-                Inline(sb, "panelMaterial",  AssetName(d.Panel.Material));
-                Inline(sb, "frameMesh",      AssetName(d.Frame.Mesh));
-                Inline(sb, "frameMaterial",  AssetName(d.Frame.Material));
-                Inline(sb, "handleMesh",     AssetName(d.Handle.Mesh));
-                Inline(sb, "handleMaterial", AssetName(d.Handle.Material));
-
-                // Behaviour. Emitted ALWAYS, not only when they differ from
-                // stock: these replaced a door-model NAME, and a manifest that
-                // silently omitted them would read as "this door has no
-                // behaviour" rather than "this door behaves like stock".
-                sb.Append($", \"handleRotation\": {m.HandleRotation:F1}");
-                sb.Append($", \"handleReturnRotation\": {m.HandleReturnRotation:F1}");
-                sb.Append($", \"openVolume\": {m.OpenVolume:F3}");
-                sb.Append($", \"lockedVolume\": {m.LockedVolume:F3}");
-
-                if (m.HandleOffset != Vector3.zero)
-                    sb.Append($", \"handleOffset\": [ {m.HandleOffset.x:F3}, " +
-                              $"{m.HandleOffset.y:F3}, {m.HandleOffset.z:F3} ]");
+                // NOTHING ELSE. The art fields (panelMesh, frameMesh, handleMesh and
+                // their materials) and the four behaviour fields (handleRotation,
+                // handleReturnRotation, openVolume, lockedVolume) are gone.
+                //
+                // They described the generated-door path, which the hierarchy collapse
+                // deleted. Since then the API has READ NONE OF THEM - grep the reader:
+                // only Direction is consumed, for wall derivation and the rotator
+                // correspondence check. Inset and offset survive because they are read
+                // straight off the transform and are worth having in the record, but
+                // nothing acts on them either.
+                //
+                // The four behaviour fields had already been removed from BpDoor as
+                // ineffective (a templated FSM rebuilds from its template on the next
+                // Init, discarding per-instance writes) - yet the exporter kept emitting
+                // them, so every manifest carried four values that could not reach play.
+                // A field the writer emits and the reader ignores is worse than a
+                // missing one: it reads as configuration.
                 sb.Append(" }");
                 if (i < doors.Count - 1) sb.Append(",");
                 sb.AppendLine();

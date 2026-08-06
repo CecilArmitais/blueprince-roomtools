@@ -95,17 +95,42 @@ namespace BluePrince.RoomTools.Editor
                        "every pool it joins. Fine while testing, wrong for release - and it " +
                        "will skew any measurement you take of the draft pools.");
 
-            // Shape vs rotator. Doors are counted from the markers, so this
-            // catches a mismatch that is otherwise invisible until placement.
-            var doors = room.GetComponentsInChildren<BpDoor>(true);
-            var expected = ExpectedRotator(doors.Length);
+            // Shape vs rotator, counted from the AUTHORED doors under
+            // _GAMEPLAY/_DOORS. This used to count BpDoor marker components, which
+            // were a separate declaration of the same fact - so a marker could say
+            // three doors while the room had two, and nothing noticed until placement.
+            var doorsRoot = room.transform.Find("_GAMEPLAY/_DOORS");
+            var doors = new List<Transform>();
+            if (doorsRoot != null)
+                for (var i = 0; i < doorsRoot.childCount; i++) doors.Add(doorsRoot.GetChild(i));
+
+            var expected = ExpectedRotator(doors.Count);
             if (expected != null &&
                 !string.Equals(expected, room.RotatorTarget, System.StringComparison.OrdinalIgnoreCase))
             {
-                r.Warn($"{doors.Length} door(s) normally use '{expected}', but RotatorTarget is " +
+                r.Warn($"{doors.Count} door(s) normally use '{expected}', but RotatorTarget is " +
                        $"'{room.RotatorTarget}'. The room may be offered where its doors cannot " +
                        "all connect. Two-door rooms are the ambiguous case: opposite doors are a " +
                        "Straight, adjacent doors a Corner.");
+            }
+
+            // BpDoor IS OBSOLETE AND IGNORED. Say so, loudly, rather than letting it
+            // sit there looking like configuration. Doors are the authored objects
+            // under _GAMEPLAY/_DOORS now; a marker contributes nothing to the manifest,
+            // and a room built only from markers exports as a doorless dead end without
+            // any other complaint. The component still exists because a dev tool still
+            // generates them - see the roadmap - but nothing reads it.
+            var obsolete = room.GetComponentsInChildren<BpDoor>(true);
+            if (obsolete.Length > 0)
+            {
+                var names = new List<string>();
+                foreach (var o in obsolete) names.Add(o.name);
+                r.Warn($"{obsolete.Length} obsolete BpDoor marker(s) found and IGNORED: " +
+                       string.Join(", ", names.ToArray()) + ". Doors are read from the objects " +
+                       "under _GAMEPLAY/_DOORS, with their side taken from world Y rotation - " +
+                       "the same rule the game uses. These markers contribute nothing; delete " +
+                       "them, and if they were this room's only doors it has just exported as " +
+                       "a dead end.");
             }
 
             CheckWalkable(r, room);
@@ -115,12 +140,14 @@ namespace BluePrince.RoomTools.Editor
             var doorDirs = new HashSet<string>();
             foreach (var d in doors)
             {
-                if (!doorDirs.Add(d.DirectionCode))
-                    r.Error($"Two doors both declare {d.Wall}. Each wall takes one door - the " +
+                var dir = DirectionOf(d, out var why);
+                if (dir == null) { r.Error(why); continue; }
+                if (!doorDirs.Add(dir))
+                    r.Error($"Two doors both face {dir}. Each wall takes one door - the " +
                             "manifest would describe that side twice.");
             }
 
-            if (doors.Length == 0)
+            if (doors.Count == 0)
             {
                 // NOT a warning. A doorless room is the DEAD-END shape, which 47
                 // of the game's 49 dead-end templates use: the entrance door
@@ -128,7 +155,7 @@ namespace BluePrince.RoomTools.Editor
                 // and no door object. Said out loud because it is also what a
                 // half-finished room looks like, and the author should be able to
                 // tell which one they just exported.
-                Debug.Log("[RoomTools] no door markers, so this exports as a DEAD END: " +
+                Debug.Log("[RoomTools] no doors under _GAMEPLAY/_DOORS, so this exports as a DEAD END: " +
                           "wallSouth = Door (the opening), the other three Closed, and no " +
                           "door objects - the entrance door belongs to the neighbouring " +
                           "room, exactly as 47 of the game's 49 dead-end templates do. " +
@@ -146,88 +173,76 @@ namespace BluePrince.RoomTools.Editor
             // runtime: the door just uses a placeholder.
             CheckShippable(r, room.Icon, "Icon");
 
-            for (var i = 0; i < doors.Length; i++)
-                CheckDoor(r, doors[i]);
+            for (var i = 0; i < doors.Count; i++)
+                CheckDoor(r, doors[i], room);
 
             return r;
         }
 
         /// <summary>
-        /// One door: its art children, its placement, and the rotation we ignore.
+        /// Which cardinal a door faces, by the GAME's rule.
+        ///
+        /// `Door Code`'s FSM reads GetRotation(space: World).yAngle and FloatCompares it
+        /// against 180 / 270 / 0 / 90 at tolerance 30 for North / East / South / West.
+        /// Deriving direction the same way means the manifest cannot disagree with what
+        /// the door actually does once placed.
+        ///
+        /// Returns null and fills <paramref name="why"/> when the rotation is in one of
+        /// the GAPS - 30-60, 120-150, 210-240, 300-330 - which match none of the four
+        /// compares. That case is the reason this is an ERROR rather than a warning: the
+        /// FSM falls through with nothing logged and the door serves no side at all,
+        /// while looking perfectly normal in the scene. 45 degrees sits squarely in a
+        /// gap, and 45 is what someone reaches for putting a door in a corner.
         /// </summary>
-        private static void CheckDoor(Result r, BpDoor d)
+        private static string DirectionOf(Transform door, out string why)
         {
-            // ART. The panel is the only required part - 33 stock doors have no
-            // frame mesh at all, and a missing handle node is still created and
-            // still tweened, just invisible.
-            var panel = d.FindPart(BpDoor.PanelChild);
-            if (panel == null)
-            {
-                // A WARNING, not an error. The API has a real placeholder path -
-                // a correctly-hinged primitive slab - and blocking a room out
-                // before its art exists is a legitimate stage. Erroring here
-                // would make the onboarding room fail to export.
-                r.Warn($"Door '{d.name}' has no child whose name starts with " +
-                       $"'{BpDoor.PanelChild}', so it ships as a placeholder slab. Add a " +
-                       "child with that name carrying your door mesh when you have one.");
-            }
-            else
-            {
-                CheckPart(r, d, panel, required: true);
-            }
+            why = null;
+            var y = door.eulerAngles.y;
+            while (y <    0f) y += 360f;
+            while (y >= 360f) y -= 360f;
 
-            var frame = d.FindPart(BpDoor.FrameChild);
-            if (frame != null) CheckPart(r, d, frame, required: false);
+            if (y <  30f || y > 330f) return "S";
+            if (y > 150f && y < 210f) return "N";
+            if (y >  60f && y < 120f) return "W";
+            if (y > 240f && y < 300f) return "E";
 
-            var handle = d.FindPart(BpDoor.HandleChild);
-            if (handle != null) CheckPart(r, d, handle, required: false);
+            why = $"Door '{door.name}' has a world Y rotation of {y:F1}, which is not within " +
+                  "30 degrees of a cardinal. The game reads a door's side from this rotation " +
+                  "alone - FloatCompare against 180 / 270 / 0 / 90, tolerance 30 - so a value " +
+                  "in the gaps (30-60, 120-150, 210-240, 300-330) matches nothing and the door " +
+                  "silently serves no side. Nothing is logged in game and it looks correct in " +
+                  "the scene. Rotate it to face its wall: N=180, E=270, S=0, W=90.";
+            return null;
+        }
 
-            // ROTATION IS DISCARDED, so say so. The side is declared on the
-            // component and the runtime faces the door from that, so a marker
-            // turned to point somewhere else looks meaningful in the scene and
-            // changes nothing in the bundle. That is exactly the kind of silent
-            // no-op this validation pass exists to prevent.
-            if (Quaternion.Angle(d.transform.localRotation, Quaternion.identity) > 1f)
-            {
-                var euler = d.transform.localRotation.eulerAngles;
-                r.Warn($"Door '{d.name}' is rotated ({euler.x:F0}, {euler.y:F0}, {euler.z:F0}) " +
-                       "and that rotation is IGNORED. The wall is declared on the component - " +
-                       $"{d.Wall} here - and the runtime faces the door from that. Only the " +
-                       "marker's POSITION is read. Zero the rotation so the scene shows what " +
-                       "ships.");
-            }
+        /// <summary>
+        /// One authored door: where it sits, and that it is level.
+        ///
+        /// The art checks that used to be here are gone with the BpDoor marker. They
+        /// looked for children named Panel / Frame / Handle and warned that a door
+        /// "ships as a placeholder slab" without them - describing the generated-door
+        /// path the hierarchy collapse deleted. The result was three warnings on every
+        /// export of a room whose doors had real meshes, art the exporter had already
+        /// shipped correctly, because the check was looking one level up from where the
+        /// art now lives. A warning that fires on correct rooms trains authors to ignore
+        /// warnings, which costs more than the check ever gained.
+        ///
+        /// Nothing replaces them: an authored door's meshes are ordinary objects in the
+        /// prefab, so the material check covers them like any other geometry, and their
+        /// shippability is guaranteed by being in the dependency closure.
+        /// </summary>
+        private static void CheckDoor(Result r, Transform d, BpRoom room)
+        {
+            var lp = room.transform.InverseTransformPoint(d.position);
 
-            var lp = d.transform.localPosition;
             if (Mathf.Abs(lp.y) > 0.6f)
                 r.Warn($"Door '{d.name}' sits at y={lp.y:F2}. Every stock door is at y=0.");
 
             var inset = Mathf.Max(Mathf.Abs(lp.x), Mathf.Abs(lp.z));
-            if (inset > 5f)
-                r.Warn($"Door '{d.name}' is {inset:F2} from centre, outside the 10x10 " +
-                       "footprint - it lands in the neighbouring room.");
-        }
-
-        /// <summary>
-        /// One art child: it needs a mesh, and that mesh and its material must be
-        /// shippable project assets.
-        /// </summary>
-        private static void CheckPart(Result r, BpDoor d, Transform part, bool required)
-        {
-            var mf = part.GetComponent<MeshFilter>();
-            var mr = part.GetComponent<MeshRenderer>();
-
-            if (mf == null || mf.sharedMesh == null)
-            {
-                var msg = $"Door '{d.name}' child '{part.name}' has no mesh. The exporter reads " +
-                          "the mesh off this object's MeshFilter.";
-                if (required) r.Error(msg); else r.Warn(msg + " The node ships empty.");
-                return;
-            }
-
-            CheckShippable(r, mf.sharedMesh, $"{d.name}/{part.name} mesh");
-
-            if (mr != null && mr.sharedMaterial != null)
-                CheckShippable(r, mr.sharedMaterial, $"{d.name}/{part.name} material");
+            if (inset > room.RoomSize * 0.5f)
+                r.Warn($"Door '{d.name}' is {inset:F2} from centre, outside the " +
+                       $"{room.RoomSize:F0}x{room.RoomSize:F0} footprint - it lands in the " +
+                       "neighbouring room.");
         }
 
         /// <summary>
