@@ -96,7 +96,7 @@ namespace BluePrince.RoomTools.Editor
                        "will skew any measurement you take of the draft pools.");
 
             // Shape vs rotator, counted from the AUTHORED doors under
-            // _GAMEPLAY/_DOORS. This used to count BpDoor marker components, which
+            // _GAMEPLAY/_DOORS. This used to count marker components, which
             // were a separate declaration of the same fact - so a marker could say
             // three doors while the room had two, and nothing noticed until placement.
             var doorsRoot = room.transform.Find("_GAMEPLAY/_DOORS");
@@ -112,25 +112,6 @@ namespace BluePrince.RoomTools.Editor
                        $"'{room.RotatorTarget}'. The room may be offered where its doors cannot " +
                        "all connect. Two-door rooms are the ambiguous case: opposite doors are a " +
                        "Straight, adjacent doors a Corner.");
-            }
-
-            // BpDoor IS OBSOLETE AND IGNORED. Say so, loudly, rather than letting it
-            // sit there looking like configuration. Doors are the authored objects
-            // under _GAMEPLAY/_DOORS now; a marker contributes nothing to the manifest,
-            // and a room built only from markers exports as a doorless dead end without
-            // any other complaint. The component still exists because a dev tool still
-            // generates them - see the roadmap - but nothing reads it.
-            var obsolete = room.GetComponentsInChildren<BpDoor>(true);
-            if (obsolete.Length > 0)
-            {
-                var names = new List<string>();
-                foreach (var o in obsolete) names.Add(o.name);
-                r.Warn($"{obsolete.Length} obsolete BpDoor marker(s) found and IGNORED: " +
-                       string.Join(", ", names.ToArray()) + ". Doors are read from the objects " +
-                       "under _GAMEPLAY/_DOORS, with their side taken from world Y rotation - " +
-                       "the same rule the game uses. These markers contribute nothing; delete " +
-                       "them, and if they were this room's only doors it has just exported as " +
-                       "a dead end.");
             }
 
             CheckWalkable(r, room);
@@ -218,7 +199,7 @@ namespace BluePrince.RoomTools.Editor
         /// <summary>
         /// One authored door: where it sits, and that it is level.
         ///
-        /// The art checks that used to be here are gone with the BpDoor marker. They
+        /// The art checks that used to be here are gone with the door marker. They
         /// looked for children named Panel / Frame / Handle and warned that a door
         /// "ships as a placeholder slab" without them - describing the generated-door
         /// path the hierarchy collapse deleted. The result was three warnings on every
@@ -303,7 +284,6 @@ namespace BluePrince.RoomTools.Editor
                     {
                         var t = all[k].collider == null ? null : all[k].collider.transform;
                         if (t == null || !t.IsChildOf(room.transform)) continue;
-                        if (t.GetComponentInParent<BpDoor>() != null) continue;  // stripped at export
                         hits++;
                         break;
                     }

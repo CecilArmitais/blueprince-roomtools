@@ -111,7 +111,7 @@ namespace BluePrince.RoomTools.Editor
                 //
                 // The bundle's contents come from the PREFAB's dependency
                 // closure, and markers are destroyed before the prefab is saved -
-                // so a mesh that only a BpDoor pointed at leaves no trace and
+                // so a mesh that only a marker pointed at leaves no trace and
                 // never ships. The manifest would then name an asset the bundle
                 // does not contain, and the door would quietly fall back to a
                 // placeholder. Nothing errors; the room just looks wrong.
@@ -142,16 +142,17 @@ namespace BluePrince.RoomTools.Editor
                 if (cloneRoom.ArrayLists != null)
                     foreach (var e in cloneRoom.ArrayLists)
                         CollectAsset(markerAssets, e.Document);
-                // NO door-art harvesting any more. It existed because a BpDoor marker's
+                // NO door-art harvesting any more. It existed because a marker's
                 // Panel/Frame/Handle children were destroyed by the strip below, so
                 // anything only they referenced fell out of the prefab's dependency
                 // closure and never shipped. Authored doors are ordinary objects INSIDE
                 // the prefab, so their meshes and materials are in the closure the same
                 // way the floor's are - nothing to rescue.
 
-                // Markers go LAST, after every value has been read out of them.
-                foreach (var marker in clone.GetComponentsInChildren<BpDoor>(true))
-                    Object.DestroyImmediate(marker.gameObject);
+                // BpRoom is the only authoring component left to strip. The door-marker
+                // pass that used to run here is gone with the component itself:
+                // doors are ordinary authored objects now and must SURVIVE into the
+                // prefab, which is the whole point.
                 Object.DestroyImmediate(cloneRoom);
 
                 // --- EMIT ---------------------------------------------------
@@ -291,7 +292,7 @@ namespace BluePrince.RoomTools.Editor
             /// North / East / South / West. Deriving it the same way means our manifest
             /// cannot disagree with what the door will actually do.
             ///
-            /// This replaces a `BpDoor` marker component that declared its own Wall and
+            /// This replaced a marker component that declared its own Wall and
             /// position. That was a SECOND SOURCE OF TRUTH: the marker said one thing,
             /// the authored door under _GAMEPLAY/_DOORS did another, and nothing checked
             /// they matched. It also fed a generated-door path that the hierarchy
@@ -354,27 +355,6 @@ namespace BluePrince.RoomTools.Editor
                 return rec;
             }
 
-            /// <summary>
-            /// The mesh and material on a named child.
-            ///
-            /// sharedMesh and sharedMaterial, NOT mesh and material: the
-            /// instanced properties would create a runtime copy that has no asset
-            /// path, and the copy would then fail to ship with nothing to say why.
-            /// </summary>
-            private static Part ReadPart(BpDoor marker, string childPrefix)
-            {
-                var part = new Part();
-                var t = marker.FindPart(childPrefix);
-                if (t == null) return part;
-
-                var mf = t.GetComponent<MeshFilter>();
-                if (mf != null) part.Mesh = mf.sharedMesh;
-
-                var mr = t.GetComponent<MeshRenderer>();
-                if (mr != null) part.Material = mr.sharedMaterial;
-
-                return part;
-            }
         }
 
         // ------------------------------------------------------------------
@@ -466,7 +446,7 @@ namespace BluePrince.RoomTools.Editor
                 // straight off the transform and are worth having in the record, but
                 // nothing acts on them either.
                 //
-                // The four behaviour fields had already been removed from BpDoor as
+                // The four behaviour fields had already been removed from the marker as
                 // ineffective (a templated FSM rebuilds from its template on the next
                 // Init, discarding per-instance writes) - yet the exporter kept emitting
                 // them, so every manifest carried four values that could not reach play.

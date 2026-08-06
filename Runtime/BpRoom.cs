@@ -6,7 +6,7 @@ namespace BluePrince.RoomTools
     /// Put this on the ROOT of your room. Everything under it is the room; this
     /// component is the manifest the exporter writes out.
     ///
-    /// Like <see cref="BpDoor"/>, this never ships - the exporter removes it
+    /// This never ships - the exporter removes it
     /// before building, so the bundle carries only geometry the game can load.
     ///
     /// FIELD ORDER MIRRORS RISK, not importance. The first block is the set whose
