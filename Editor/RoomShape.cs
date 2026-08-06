@@ -122,6 +122,17 @@ namespace BluePrince.RoomTools.Editor
         private static readonly Vector3 DoorQuadsPos     = new Vector3( 0.088f, 0.874f,  0.485f);
         private static readonly Vector3 DeadEndFinderPos = new Vector3( 0.010f, 0.000f, -0.691f);
 
+        // AND THE SCALES, which are not 1 and are not decoration.
+        //
+        // Missed on the first pass because the earlier probe read positions only. The
+        // generated doors looked right in the scene and were wrong in two ways that do
+        // not show there: `Door Code` scales its TRIGGER VOLUME, so interaction range
+        // was off, and `Door Quads` scales the swinging panel and therefore the arc the
+        // door sweeps. Measured identical across stock live doors in the running game.
+        private static readonly Vector3 DoorCodeScale      = new Vector3(1.260f, 1.020f, 1.000f);
+        private static readonly Vector3 DoorQuadsScale     = new Vector3(0.780f, 0.980f, 0.600f);
+        private static readonly Vector3 DeadEndFinderScale = new Vector3(1.110f, 1.000f, 1.000f);
+
         // The Door Code trigger volume, measured the same way. It is a TRIGGER, and the
         // door FSM needs it: this is the interaction volume, not decoration.
         private static readonly Vector3 TriggerCentre = new Vector3(0.576f, 0.889f, 0.448f);
@@ -141,6 +152,7 @@ namespace BluePrince.RoomTools.Editor
 
             doorCode = NewChild(door, "Door Code");
             doorCode.localPosition = DoorCodePos;
+            doorCode.localScale    = DoorCodeScale;
             var trigger = doorCode.gameObject.AddComponent<BoxCollider>();
             trigger.isTrigger = true;
             trigger.center    = TriggerCentre;
@@ -148,9 +160,11 @@ namespace BluePrince.RoomTools.Editor
 
             doorQuads = NewChild(doorCode, "Door Quads");
             doorQuads.localPosition = DoorQuadsPos;
+            doorQuads.localScale    = DoorQuadsScale;
 
             deadEndFinder = NewChild(door, "DeadEndFinder");
             deadEndFinder.localPosition = DeadEndFinderPos;
+            deadEndFinder.localScale    = DeadEndFinderScale;
 
             return door;
         }
