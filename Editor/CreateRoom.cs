@@ -65,19 +65,21 @@ namespace BluePrince.RoomTools.Editor
             EditorGUILayout.Space();
             if (Section("shape", "Room Shape"))
             {
-                _shape = (RoomShape)EditorGUILayout.EnumPopup("Shape", _shape);
+                _shape = (RoomShape)EditorGUILayout.EnumPopup(
+                    new GUIContent("Shape",
+                        "How many doors the room has and where they sit. This decides where " +
+                        "the room can be placed, so it is the most important choice here."),
+                    _shape);
 
-                EditorGUILayout.HelpBox(
-                    RoomShapes.RotatorFor(_shape) + "\n" + RoomShapes.Describe(_shape),
-                    MessageType.None);
+                EditorGUILayout.HelpBox(RoomShapes.Describe(_shape), MessageType.None);
 
                 using (new EditorGUI.DisabledScope(RoomShapes.DoorsFor(_shape).Length == 0))
                 {
                     _inset = EditorGUILayout.FloatField(
-                        new GUIContent("Door inset",
-                            "Distance from room centre to each door. 4.326 is the stock mode, " +
-                            "but stock rooms range 2.272 to 4.935 - move the doors afterwards " +
-                            "if you like, the exporter reads their transforms."),
+                        new GUIContent("Door distance",
+                            "How far each door sits from the middle of the room. 4.326 is the " +
+                            "usual value; rooms in the game range from 2.272 to 4.935. You can " +
+                            "also just drag the doors afterwards."),
                         _inset);
                 }
             }
@@ -96,28 +98,40 @@ namespace BluePrince.RoomTools.Editor
 
             // ---- where it can be drafted -----------------------------------------
             EditorGUILayout.Space();
-            if (Section("position", "Draft Position"))
+            if (Section("position", "Where It Can Appear"))
             {
+                EditorGUILayout.HelpBox(
+                    "Which parts of the house this room can be drafted into. Leave them all " +
+                    "on unless you want the room confined to one area.",
+                    MessageType.None);
+
                 using (new EditorGUI.DisabledScope(fourWay))
                 {
                     _profile.AllowNorthSouth = EditorGUILayout.Toggle(
-                        new GUIContent("North / South",
-                            "One control, not two. NORTH PIERCE and SOUTH PIERCE are not two " +
-                            "directional families - each names the other as its opposite deck, " +
-                            "so they are the rare and common halves of one family. Also covers " +
-                            "the FRONT and FRONTBACK rows."),
+                        new GUIContent("Front and Back Rows",
+                            "This room can appear in the front and back row. The game treats " +
+                            "these as a pair, so they cannot be separated."),
                         _profile.AllowNorthSouth);
-                    _profile.AllowEast = EditorGUILayout.Toggle("East", _profile.AllowEast);
-                    _profile.AllowWest = EditorGUILayout.Toggle("West", _profile.AllowWest);
+                    _profile.AllowEast = EditorGUILayout.Toggle(
+                        new GUIContent("East Wing",
+                            "This room can appear in the East Wing."),
+                        _profile.AllowEast);
+                    _profile.AllowWest = EditorGUILayout.Toggle(
+                        new GUIContent("West Wing",
+                            "This room can appear in the West Wing."),
+                        _profile.AllowWest);
                 }
-                _profile.AllowCentre = EditorGUILayout.Toggle("Centre", _profile.AllowCentre);
+                _profile.AllowCentre = EditorGUILayout.Toggle(
+                    new GUIContent("Middle of the House",
+                        "This room can appear in tiles not on the map edge."),
+                    _profile.AllowCentre);
 
                 if (fourWay)
                 {
                     EditorGUILayout.HelpBox(
-                        "A 4-way can only be drafted into CENTER. Every other family - CORNER, " +
-                        "both PIERCE families, FRONT, FRONTBACK, EDGECREEP and EDGE ADVANCE/" +
-                        "RETREAT - holds zero 4-ways.",
+                        "A room with four doors can only be placed in the middle of the " +
+                        "house. The game never puts one along an edge or in a corner, so the " +
+                        "other choices are switched off.",
                         MessageType.Info);
                 }
             }
@@ -127,22 +141,37 @@ namespace BluePrince.RoomTools.Editor
             if (Section("cost", "Cost and Rarity"))
             {
                 _profile.GemCost = Mathf.Max(0, EditorGUILayout.IntField(
-                    new GUIContent("Gem cost",
-                        "0 draws from the plain pools; any higher value draws from the " +
-                        "parallel 'G' set at that price. One field, because G membership and " +
-                        "the price are the same decision - there is no G-pool-but-free."),
+                    new GUIContent("Gem Cost",
+                        "How many gems the room costs to draft. Outer Rooms cannot cost gems."),
                     _profile.GemCost));
 
-                _profile.Rare = EditorGUILayout.Toggle(
-                    new GUIContent("Rare",
-                        "Draws from the '- RARE' deck instead of the common one. Replaces a " +
-                        "tier control: Tier 1 versus Tier 2/3 matches this flag on every stock " +
-                        "room but BOUDOIR."),
-                    _profile.Rare);
+                _profile.Rarity = (RoomRarity)EditorGUILayout.EnumPopup(
+                    new GUIContent("Rarity",
+                        "Room default rarity setting. This controls the weight of that room " +
+                        "getting drafted from a given pool, and is adjusted by the current " +
+                        "day; later on, it matters less."),
+                    _profile.Rarity);
+
+                _profile.RarePools = EditorGUILayout.Toggle(
+                    new GUIContent("Use High Rank Room Pools?",
+                        "This room will appear in room pools that are less likely to show up " +
+                        "at low ranks of the house. This is a separate, secondary rarity " +
+                        "value; both this and the previous one matter in different ways for " +
+                        "drafting. If chosen, it will ONLY appear in those rarer pools and " +
+                        "not in the common ones, and vice versa if unselected."),
+                    _profile.RarePools);
+
+                var rarityWarn = RoomPools.RarityDeckWarning(_profile);
+                if (rarityWarn != null)
+                    EditorGUILayout.HelpBox(rarityWarn, MessageType.Warning);
 
                 using (new EditorGUI.DisabledScope(!outerOk))
                 {
-                    _profile.OuterRoom = EditorGUILayout.Toggle("Outer room", _profile.OuterRoom);
+                    _profile.OuterRoom = EditorGUILayout.Toggle(
+                        new GUIContent("Outer Room",
+                            "This is an outer room. Outer rooms cannot cost gems and are " +
+                            "always dead ends."),
+                        _profile.OuterRoom);
                 }
                 if (!outerOk)
                 {
@@ -165,7 +194,7 @@ namespace BluePrince.RoomTools.Editor
                 }
 
                 var typeLine = RoomTypeLine.Build(_profile, deadEnd);
-                EditorGUILayout.LabelField("Type line", EditorStyles.miniBoldLabel);
+                EditorGUILayout.LabelField("Line printed on the card", EditorStyles.miniBoldLabel);
                 EditorGUILayout.SelectableLabel(
                     string.IsNullOrEmpty(typeLine) ? "(empty)" : typeLine,
                     EditorStyles.textArea, GUILayout.Height(34f));
@@ -173,25 +202,35 @@ namespace BluePrince.RoomTools.Editor
                 if (deadEnd)
                 {
                     EditorGUILayout.HelpBox(
-                        "'Dead End' is added because the rotator is a dead end. It follows " +
-                        "the rotator on 37 of 43 stock rooms and is not a rule - delete it " +
-                        "from TypeText on BpRoom if this room is one of the exceptions.",
+                        "'Dead End' was added because the room has one door. Nearly every " +
+                        "one-door room in the game says this, but a few do not - remove it " +
+                        "from the room's card text afterwards if you would rather it did not.",
                         MessageType.None);
                 }
             }
 
             // ---- what this will produce -------------------------------------------
             var pools = RoomPools.For(_shape, _profile);
+
+            // REAL pool names, deliberately. These are the strings written to the room's
+            // Pools list and the ones the game matches on, so the preview shows exactly
+            // what will be stored. `RoomPools.Describe` translates them to plain English
+            // and is kept for the planned pool checklist on the room component.
             EditorGUILayout.Space();
             EditorGUILayout.LabelField(
-                "Pools (" + pools.Length + ")", EditorStyles.boldLabel);
+                pools.Length == 1 ? "This room can turn up in 1 place"
+                                  : "This room can turn up in " + pools.Length + " places",
+                EditorStyles.boldLabel);
 
             if (pools.Length == 0)
             {
                 EditorGUILayout.HelpBox(
-                    "No pool matches this combination, so the room would never be drafted. " +
-                    "Some families have only one deck - FRONT has no rare list, FRONTBACK " +
-                    "no common one, and EDGECREEP's common decks are free-only.",
+                    "Nothing matches these settings, so the room would never be offered to " +
+                    "the player.\n\n" +
+                    "Not every combination exists in the game. The front row has no high " +
+                    "rank version, the back row has no low rank version, and the wings only " +
+                    "offer free rooms. Try changing 'Use High Rank Room Pools?', setting the " +
+                    "gem cost to 0, or ticking more areas above.",
                     MessageType.Warning);
             }
             else
@@ -199,19 +238,20 @@ namespace BluePrince.RoomTools.Editor
                 EditorGUILayout.SelectableLabel(
                     string.Join("\n", pools),
                     EditorStyles.textArea,
-                    GUILayout.Height(14f * pools.Length + 8f));
+                    GUILayout.Height(15f * pools.Length + 8f));
                 EditorGUILayout.HelpBox(
-                    "A deliberate superset - it rarely misses a pool the room belongs in, " +
-                    "and offers about one extra per five correct. Edit Pools on BpRoom " +
-                    "afterwards; membership within eligibility is authored, not computed.",
+                    "This is a generous starting list - it covers everywhere the room could " +
+                    "reasonably appear, and may include a spot or two you would rather it " +
+                    "did not. Trim it on the room afterwards if you like.",
                     MessageType.None);
             }
 
             if (RoomShapes.DoorsFor(_shape).Length > 0 && _inset > 5f)
             {
                 EditorGUILayout.HelpBox(
-                    "An inset past 5 puts the doors outside the 10x10 footprint, in the " +
-                    "neighbouring room. The export warns and proceeds.",
+                    "A door distance above 5 puts the doors outside the room itself, sitting " +
+                    "in whatever room is next door. You can still export it, but it will " +
+                    "almost certainly look wrong in game.",
                     MessageType.Warning);
             }
 
@@ -232,7 +272,10 @@ namespace BluePrince.RoomTools.Editor
             // line - and repeats are allowed elsewhere but not offered here.
             if (_profile.Categories == null) _profile.Categories = new List<RoomCategory>();
 
-            EditorGUILayout.LabelField("Categories", EditorStyles.miniBoldLabel);
+            EditorGUILayout.LabelField(
+                new GUIContent("Room Type",
+                    "What type(s) of room is this?"),
+                EditorStyles.miniBoldLabel);
             EditorGUI.indentLevel++;
             foreach (RoomCategory c in System.Enum.GetValues(typeof(RoomCategory)))
             {
@@ -247,8 +290,8 @@ namespace BluePrince.RoomTools.Editor
             if (_profile.Categories.Count == 0)
             {
                 EditorGUILayout.HelpBox(
-                    "No category means the curse counters and the category lists will not " +
-                    "see this room. Legal, but only two stock engines do it.",
+                    "You have no selected room type. It is recommended to select a room type " +
+                    "unless you have an explicit reason not to.",
                     MessageType.Info);
             }
         }
@@ -258,7 +301,10 @@ namespace BluePrince.RoomTools.Editor
             if (_profile.Behaviours == null) _profile.Behaviours = new List<RoomBehaviour>();
 
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Behaviour", EditorStyles.miniBoldLabel);
+            EditorGUILayout.LabelField(
+                new GUIContent("Behavior Keywords",
+                    "Additional room keywords, based on what the function of the room is."),
+                EditorStyles.miniBoldLabel);
             EditorGUI.indentLevel++;
             foreach (RoomBehaviour b in System.Enum.GetValues(typeof(RoomBehaviour)))
             {
@@ -270,14 +316,9 @@ namespace BluePrince.RoomTools.Editor
             }
             EditorGUI.indentLevel--;
 
-            if (_profile.Behaviours.Count > 1)
-            {
-                EditorGUILayout.HelpBox(
-                    "No stock engine carries two behaviour tokens - all 112 have one or " +
-                    "none. Each is read independently by StringContains, so a combination " +
-                    "does behave as the union; it is simply untested territory.",
-                    MessageType.Info);
-            }
+            // No warning on multiple keywords. It is true that no stock room carries two -
+            // the fact is kept on the RoomBehaviour enum for maintainers - but it is not
+            // something an author needs to be told at the point of choosing.
         }
 
         // Read off the documented stock layout, and only the parts this pipeline
@@ -321,12 +362,11 @@ namespace BluePrince.RoomTools.Editor
             room.IsDeadEnd = deadEndToken;
             room.TypeText = RoomTypeLine.Build(profile, deadEndToken);
 
-            // BaseRarity is deliberately NOT derived from the RARE flag. They are separate
-            // mechanisms: RARE selects which DECK a pool draws the room from, BaseRarity is
-            // the room's own authored rarity band. The correlation between them is real but
-            // it is a consequence of how the stock rooms were authored, not a rule - and
-            // wiring one to the other would stop an author expressing a combination the
-            // game supports.
+            // Two independent fields, deliberately. RarePools selects which DECK a pool
+            // draws the room from; BaseRarity weights how often it surfaces once drawn
+            // from. The form warns when they disagree beyond what stock data covers, and
+            // does not block - every combination is representable and works.
+            room.BaseRarity = profile.BaseRarity;
 
             foreach (var path in Containers) MakePath(root.transform, path);
 
