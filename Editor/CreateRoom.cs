@@ -36,42 +36,176 @@ namespace BluePrince.RoomTools.Editor
         private RoomShape _shape = RoomShape.DeadEnd;
         private float _inset = RoomShapes.StockInset;
 
+        private RoomProfile _profile = RoomProfile.Default();
+        private Vector2 _scroll;
+
+        // Section state outlives a domain reload but not an editor restart, which is the
+        // right lifetime for "I collapsed this while working".
+        private static bool Section(string key, string label)
+        {
+            var id = "BpRoomTools.CreateRoom." + key;
+            var open = SessionState.GetBool(id, true);
+            var now = EditorGUILayout.Foldout(open, label, true, EditorStyles.foldoutHeader);
+            if (now != open) SessionState.SetBool(id, now);
+            return now;
+        }
+
         [MenuItem("Blue Prince/Create Room", false, 10)]
         public static void Open()
         {
             var w = GetWindow<CreateRoomWindow>(true, "Create Room", true);
-            w.minSize = new Vector2(420f, 280f);
+            w.minSize = new Vector2(460f, 520f);
             w.ShowUtility();
         }
 
         private void OnGUI()
         {
+            _scroll = EditorGUILayout.BeginScrollView(_scroll);
+
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Room Shape", EditorStyles.boldLabel);
-            _shape = (RoomShape)EditorGUILayout.EnumPopup("Shape", _shape);
-
-            EditorGUILayout.HelpBox(
-                RoomShapes.RotatorFor(_shape) + "\n" + RoomShapes.Describe(_shape),
-                MessageType.None);
-
-            using (new EditorGUI.DisabledScope(RoomShapes.DoorsFor(_shape).Length == 0))
+            if (Section("shape", "Room Shape"))
             {
-                _inset = EditorGUILayout.FloatField(
-                    new GUIContent("Door inset",
-                        "Distance from room centre to each door. 4.326 is the stock mode, " +
-                        "but stock rooms range 2.272 to 4.935 - move the doors afterwards " +
-                        "if you like, the exporter reads their transforms."),
-                    _inset);
+                _shape = (RoomShape)EditorGUILayout.EnumPopup("Shape", _shape);
+
+                EditorGUILayout.HelpBox(
+                    RoomShapes.RotatorFor(_shape) + "\n" + RoomShapes.Describe(_shape),
+                    MessageType.None);
+
+                using (new EditorGUI.DisabledScope(RoomShapes.DoorsFor(_shape).Length == 0))
+                {
+                    _inset = EditorGUILayout.FloatField(
+                        new GUIContent("Door inset",
+                            "Distance from room centre to each door. 4.326 is the stock mode, " +
+                            "but stock rooms range 2.272 to 4.935 - move the doors afterwards " +
+                            "if you like, the exporter reads their transforms."),
+                        _inset);
+                }
             }
 
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Room Type", EditorStyles.boldLabel);
-            EditorGUILayout.HelpBox(
-                "Not built yet. Type will drive automatic pool selection together with " +
-                "shape; until then, set Pools by hand on the BpRoom component.",
-                MessageType.Info);
+            // A 4-way has exactly one positional home: every family but CENTER carries
+            // zero 4-ways in the baseline. Forced outside the foldout - it is state
+            // normalisation, and must hold whether or not the section is on screen.
+            var fourWay = _shape == RoomShape.FourWay;
+            if (fourWay)
+            {
+                _profile.AllowCentre = true;
+                _profile.AllowNorthSouth = _profile.AllowEast = _profile.AllowWest = false;
+            }
+            var outerOk = RoomPools.CanBeOuter(_shape, _profile.GemCost);
+            if (!outerOk) _profile.OuterRoom = false;
 
-            GUILayout.FlexibleSpace();
+            // ---- where it can be drafted -----------------------------------------
+            EditorGUILayout.Space();
+            if (Section("position", "Draft Position"))
+            {
+                using (new EditorGUI.DisabledScope(fourWay))
+                {
+                    _profile.AllowNorthSouth = EditorGUILayout.Toggle(
+                        new GUIContent("North / South",
+                            "One control, not two. NORTH PIERCE and SOUTH PIERCE are not two " +
+                            "directional families - each names the other as its opposite deck, " +
+                            "so they are the rare and common halves of one family. Also covers " +
+                            "the FRONT and FRONTBACK rows."),
+                        _profile.AllowNorthSouth);
+                    _profile.AllowEast = EditorGUILayout.Toggle("East", _profile.AllowEast);
+                    _profile.AllowWest = EditorGUILayout.Toggle("West", _profile.AllowWest);
+                }
+                _profile.AllowCentre = EditorGUILayout.Toggle("Centre", _profile.AllowCentre);
+
+                if (fourWay)
+                {
+                    EditorGUILayout.HelpBox(
+                        "A 4-way can only be drafted into CENTER. Every other family - CORNER, " +
+                        "both PIERCE families, FRONT, FRONTBACK, EDGECREEP and EDGE ADVANCE/" +
+                        "RETREAT - holds zero 4-ways.",
+                        MessageType.Info);
+                }
+            }
+
+            // ---- cost and rarity --------------------------------------------------
+            EditorGUILayout.Space();
+            if (Section("cost", "Cost and Rarity"))
+            {
+                _profile.GemCost = Mathf.Max(0, EditorGUILayout.IntField(
+                    new GUIContent("Gem cost",
+                        "0 draws from the plain pools; any higher value draws from the " +
+                        "parallel 'G' set at that price. One field, because G membership and " +
+                        "the price are the same decision - there is no G-pool-but-free."),
+                    _profile.GemCost));
+
+                _profile.Rare = EditorGUILayout.Toggle(
+                    new GUIContent("Rare",
+                        "Draws from the '- RARE' deck instead of the common one. Replaces a " +
+                        "tier control: Tier 1 versus Tier 2/3 matches this flag on every stock " +
+                        "room but BOUDOIR."),
+                    _profile.Rare);
+
+                using (new EditorGUI.DisabledScope(!outerOk))
+                {
+                    _profile.OuterRoom = EditorGUILayout.Toggle("Outer room", _profile.OuterRoom);
+                }
+                if (!outerOk)
+                {
+                    EditorGUILayout.HelpBox(
+                        RoomPools.OuterBlockedReason(_shape, _profile.GemCost), MessageType.Info);
+                }
+            }
+
+            // ---- type line --------------------------------------------------------
+            var deadEnd = RoomTypeLine.DeadEndDefault(_shape);
+            EditorGUILayout.Space();
+            if (Section("type", "Room Type"))
+            {
+                DrawCategories();
+                DrawBehaviours();
+
+                using (new EditorGUI.DisabledScope(_profile.OuterRoom))
+                {
+                    _profile.Addition = EditorGUILayout.Toggle("Addition", _profile.Addition);
+                }
+
+                var typeLine = RoomTypeLine.Build(_profile, deadEnd);
+                EditorGUILayout.LabelField("Type line", EditorStyles.miniBoldLabel);
+                EditorGUILayout.SelectableLabel(
+                    string.IsNullOrEmpty(typeLine) ? "(empty)" : typeLine,
+                    EditorStyles.textArea, GUILayout.Height(34f));
+
+                if (deadEnd)
+                {
+                    EditorGUILayout.HelpBox(
+                        "'Dead End' is added because the rotator is a dead end. It follows " +
+                        "the rotator on 37 of 43 stock rooms and is not a rule - delete it " +
+                        "from TypeText on BpRoom if this room is one of the exceptions.",
+                        MessageType.None);
+                }
+            }
+
+            // ---- what this will produce -------------------------------------------
+            var pools = RoomPools.For(_shape, _profile);
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField(
+                "Pools (" + pools.Length + ")", EditorStyles.boldLabel);
+
+            if (pools.Length == 0)
+            {
+                EditorGUILayout.HelpBox(
+                    "No pool matches this combination, so the room would never be drafted. " +
+                    "Some families have only one deck - FRONT has no rare list, FRONTBACK " +
+                    "no common one, and EDGECREEP's common decks are free-only.",
+                    MessageType.Warning);
+            }
+            else
+            {
+                EditorGUILayout.SelectableLabel(
+                    string.Join("\n", pools),
+                    EditorStyles.textArea,
+                    GUILayout.Height(14f * pools.Length + 8f));
+                EditorGUILayout.HelpBox(
+                    "A deliberate superset - it rarely misses a pool the room belongs in, " +
+                    "and offers about one extra per five correct. Edit Pools on BpRoom " +
+                    "afterwards; membership within eligibility is authored, not computed.",
+                    MessageType.None);
+            }
 
             if (RoomShapes.DoorsFor(_shape).Length > 0 && _inset > 5f)
             {
@@ -81,12 +215,69 @@ namespace BluePrince.RoomTools.Editor
                     MessageType.Warning);
             }
 
+            EditorGUILayout.Space();
             if (GUILayout.Button("Create Room", GUILayout.Height(30f)))
             {
-                Create(_shape, _inset);
+                Create(_shape, _inset, _profile, deadEnd);
                 Close();
             }
             EditorGUILayout.Space();
+            EditorGUILayout.EndScrollView();
+        }
+
+        private void DrawCategories()
+        {
+            // Multi-select, because three stock engines carry two categories and AQUARIUM
+            // carries all seven. Order is preserved - it is the order they appear in the
+            // line - and repeats are allowed elsewhere but not offered here.
+            if (_profile.Categories == null) _profile.Categories = new List<RoomCategory>();
+
+            EditorGUILayout.LabelField("Categories", EditorStyles.miniBoldLabel);
+            EditorGUI.indentLevel++;
+            foreach (RoomCategory c in System.Enum.GetValues(typeof(RoomCategory)))
+            {
+                var on = _profile.Categories.Contains(c);
+                var now = EditorGUILayout.ToggleLeft(RoomTypeLine.TokenOf(c), on);
+                if (now == on) continue;
+                if (now) _profile.Categories.Add(c);
+                else _profile.Categories.Remove(c);
+            }
+            EditorGUI.indentLevel--;
+
+            if (_profile.Categories.Count == 0)
+            {
+                EditorGUILayout.HelpBox(
+                    "No category means the curse counters and the category lists will not " +
+                    "see this room. Legal, but only two stock engines do it.",
+                    MessageType.Info);
+            }
+        }
+
+        private void DrawBehaviours()
+        {
+            if (_profile.Behaviours == null) _profile.Behaviours = new List<RoomBehaviour>();
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Behaviour", EditorStyles.miniBoldLabel);
+            EditorGUI.indentLevel++;
+            foreach (RoomBehaviour b in System.Enum.GetValues(typeof(RoomBehaviour)))
+            {
+                var on = _profile.Behaviours.Contains(b);
+                var now = EditorGUILayout.ToggleLeft(b.ToString(), on);
+                if (now == on) continue;
+                if (now) _profile.Behaviours.Add(b);
+                else _profile.Behaviours.Remove(b);
+            }
+            EditorGUI.indentLevel--;
+
+            if (_profile.Behaviours.Count > 1)
+            {
+                EditorGUILayout.HelpBox(
+                    "No stock engine carries two behaviour tokens - all 112 have one or " +
+                    "none. Each is read independently by StringContains, so a combination " +
+                    "does behave as the union; it is simply untested territory.",
+                    MessageType.Info);
+            }
         }
 
         // Read off the documented stock layout, and only the parts this pipeline
@@ -107,13 +298,35 @@ namespace BluePrince.RoomTools.Editor
             "_GAMEPLAY/DeadEnds",
         };
 
+        /// <summary>Shape only - the profile defaults to a free, common, centre Blueprint.</summary>
         public static GameObject Create(RoomShape shape, float inset)
+        {
+            var p = RoomProfile.Default();
+            return Create(shape, inset, p, RoomTypeLine.DeadEndDefault(shape));
+        }
+
+        public static GameObject Create(RoomShape shape, float inset, RoomProfile profile,
+                                        bool deadEndToken)
         {
             var root = new GameObject("My Room");
             Undo.RegisterCreatedObjectUndo(root, "Create Room");
 
             var room = root.AddComponent<BpRoom>();
             room.RotatorTarget = RoomShapes.RotatorFor(shape);
+
+            // Derived, then editable. Pools in particular are a superset offered for
+            // trimming, not a computed answer - see RoomPools.For.
+            room.Pools    = RoomPools.For(shape, profile);
+            room.GemCost  = profile.GemCost;
+            room.IsDeadEnd = deadEndToken;
+            room.TypeText = RoomTypeLine.Build(profile, deadEndToken);
+
+            // BaseRarity is deliberately NOT derived from the RARE flag. They are separate
+            // mechanisms: RARE selects which DECK a pool draws the room from, BaseRarity is
+            // the room's own authored rarity band. The correlation between them is real but
+            // it is a consequence of how the stock rooms were authored, not a rule - and
+            // wiring one to the other would stop an author expressing a combination the
+            // game supports.
 
             foreach (var path in Containers) MakePath(root.transform, path);
 
