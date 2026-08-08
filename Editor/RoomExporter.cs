@@ -384,7 +384,11 @@ namespace BluePrince.RoomTools.Editor
             Bool(sb, "isDeadEnd", room.IsDeadEnd);
             StrIf(sb, "headline", room.Headline);
             StrIf(sb, "description", room.Description);
-            StrIf(sb, "typeText", room.TypeText);
+            // Colour is applied HERE, not on the component. The author types plain words -
+            // `Blueprint, Dead End` - and the manifest gets the rich text the card wants.
+            // A line that already carries markup is passed through untouched, so rooms
+            // authored before this moved still export byte-identically.
+            StrIf(sb, "typeText", RoomTypeLine.Colourise(room.TypeText));
             StrIf(sb, "icon", AssetName(room.Icon));
 
             sb.Append("  \"pools\": [");

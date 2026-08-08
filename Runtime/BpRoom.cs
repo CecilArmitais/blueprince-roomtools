@@ -79,9 +79,13 @@ namespace BluePrince.RoomTools
                  "the engine object's name.")]
         public string Headline = "";
         [TextArea(2, 4)] public string Description = "";
-        [Tooltip("Rich-text category line, e.g. <color=#0093ec>Blueprint</color>. " +
-                 "Some pools check this: joining HALLWAYS LIST without 'Hallway' " +
-                 "here is inconsistent.")]
+        [Tooltip("The keywords printed on the draft card, separated by commas - " +
+                 "for example 'Blueprint, Dead End'.\n\n" +
+                 "Just type the words. Colour is added automatically when the room " +
+                 "is exported, so there is no markup to write or maintain here. If " +
+                 "you do write your own colour tags they are kept as-is.\n\n" +
+                 "Keep this in step with the room's pools: a room in the hallway " +
+                 "list that does not say 'Hallway' will not be counted as one.")]
         public string TypeText = "";
         [Tooltip("Texture used as the draft card art.")]
         public Texture2D Icon;

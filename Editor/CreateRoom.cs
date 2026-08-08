@@ -39,6 +39,34 @@ namespace BluePrince.RoomTools.Editor
         private RoomProfile _profile = RoomProfile.Default();
         private Vector2 _scroll;
 
+        // The label column has to fit the longest label, or Unity clips it under the
+        // control - "Use High Rank Room Pools?" lost its final character at the default
+        // width, which is derived from the window size and knows nothing about our text.
+        //
+        // Measured rather than hardcoded so it cannot silently re-break: add a longer
+        // label and this widens to suit. The measurement is cached because CalcSize is
+        // not free and OnGUI runs on every repaint.
+        private static readonly string[] LongestLabels =
+        {
+            "Use High Rank Room Pools?",
+            "Middle of the House",
+            "Front and Back Rows",
+        };
+        private static float _labelWidth;
+
+        private static float LabelColumnWidth()
+        {
+            if (_labelWidth > 0f) return _labelWidth;
+            var widest = 0f;
+            foreach (var s in LongestLabels)
+            {
+                var w = EditorStyles.label.CalcSize(new GUIContent(s)).x;
+                if (w > widest) widest = w;
+            }
+            _labelWidth = widest + 12f;      // breathing room before the control
+            return _labelWidth;
+        }
+
         // Section state outlives a domain reload but not an editor restart, which is the
         // right lifetime for "I collapsed this while working".
         private static bool Section(string key, string label)
@@ -61,6 +89,12 @@ namespace BluePrince.RoomTools.Editor
         private void OnGUI()
         {
             _scroll = EditorGUILayout.BeginScrollView(_scroll);
+
+            // labelWidth is global editor state, so it is restored before returning -
+            // leaving it set would widen the label column of every other inspector drawn
+            // afterwards in the same pass.
+            var priorLabelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = LabelColumnWidth();
 
             EditorGUILayout.Space();
             if (Section("shape", "Room Shape"))
@@ -194,10 +228,14 @@ namespace BluePrince.RoomTools.Editor
                 }
 
                 var typeLine = RoomTypeLine.Build(_profile, deadEnd);
-                EditorGUILayout.LabelField("Line printed on the card", EditorStyles.miniBoldLabel);
+                EditorGUILayout.LabelField(
+                    new GUIContent("Keywords in the Room Directory",
+                        "You can edit these on the room afterwards by typing words - the " +
+                        "colours are added for you when the room is exported."),
+                    EditorStyles.miniBoldLabel);
                 EditorGUILayout.SelectableLabel(
                     string.IsNullOrEmpty(typeLine) ? "(empty)" : typeLine,
-                    EditorStyles.textArea, GUILayout.Height(34f));
+                    EditorStyles.textArea, GUILayout.Height(20f));
 
                 if (deadEnd)
                 {
@@ -262,6 +300,8 @@ namespace BluePrince.RoomTools.Editor
                 Close();
             }
             EditorGUILayout.Space();
+
+            EditorGUIUtility.labelWidth = priorLabelWidth;
             EditorGUILayout.EndScrollView();
         }
 

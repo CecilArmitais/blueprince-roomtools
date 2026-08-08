@@ -218,17 +218,25 @@ namespace BluePrince.RoomTools.Editor
             var straight = shape == RoomShape.Straight;
             var cornerShape = shape == RoomShape.DeadEnd || shape == RoomShape.Corner;
 
-            // ---- CENTER: the middle columns. Rare is Tier 2 + Tier 3 merged; CENTER is
-            // the only family with no `- RARE` list of its own.
+            // ---- CENTER: the middle columns. It has no `- RARE` list of its own; its rare
+            // deck is built by merging Tier 2 and Tier 3.
+            //
+            // JOIN ONE TIER, NEVER BOTH. The merge is what makes this matter: whichever
+            // CENTER pool a tile names, that pool's assembler copies Tier 2 AND Tier 3 into
+            // the `Center Rare` buffer unconditionally. A room in both lists therefore
+            // lands in the rare deck TWICE and draws at roughly double the weight of any
+            // stock room there - silently, with nothing in the data looking wrong. Measured:
+            // zero of the six CENTER pools share a single member, in baseline or live.
+            //
+            // Tier 3 rather than Tier 2, because the game's own rarity-shift table treats
+            // Tier 2 as the UNCOMMON band and Tier 3 as the RARE one - `Rare` band states
+            // add Tier 3, `Uncommon` states add Tier 2, and no state adds both. Drafting
+            // cannot tell the two apart once merged, so this is an authoring convention
+            // rather than a mechanical difference; it is the game's convention.
             if (p.AllowCentre)
             {
                 var g = gem ? " G" : "";
-                if (p.RarePools)
-                {
-                    pools.Add("CENTER - Tier 2" + g);
-                    pools.Add("CENTER - Tier 3" + g);
-                }
-                else pools.Add("CENTER - Tier 1" + g);
+                pools.Add((p.RarePools ? "CENTER - Tier 3" : "CENTER - Tier 1") + g);
             }
 
             // ---- CORNER: the four corner tiles. Shape-gated, not direction-gated, so it
@@ -382,19 +390,45 @@ namespace BluePrince.RoomTools.Editor
     /// </summary>
     public static class RoomTypeLine
     {
-        public static string ColourOf(RoomCategory c)
+        // There was a second colour table here, `ColourOf(RoomCategory)`, used when Build
+        // emitted markup directly. It is gone: `ColourOfToken` below is now the single
+        // source, keyed by the token TEXT rather than the enum, because it also has to
+        // serve tokens with no enum - Dead End, Addition, Puzzle - and a line typed by
+        // hand. Two tables of the same seven colours is how they drift apart.
+        //
+        // For a category's colour, go through the token: ColourOfToken(TokenOf(c)).
+
+        /// <summary>
+        /// Where a category sits in the order the game prints them.
+        ///
+        /// Surveyed over 110 stock rooms (2026-08-08). The slot order - behaviour,
+        /// category, shape, placement - is STRICT: not one room breaks it. Within the
+        /// category slot the order below is consistent with every room that carries more
+        /// than one, with no pairwise conflicts.
+        ///
+        /// EVIDENCE IS THIN AND WORTH KNOWING. Only three rooms carry two or more distinct
+        /// categories, and only AQUARIUM (which carries all seven) shows the full sequence;
+        /// MAID'S CHAMBER and THE ARMORY each corroborate one pair of it. So this is one
+        /// room's order with two confirmations, not a rule proven across the set. It is
+        /// used because matching the observed order costs nothing and guessing differently
+        /// would make custom cards read unlike every stock one.
+        ///
+        /// The UI deliberately lists the checkboxes in a friendlier order (Blueprint
+        /// first, being 56 of 110 rooms). Display order and emitted order are separate.
+        /// </summary>
+        public static int CategoryRank(RoomCategory c)
         {
             switch (c)
             {
-                case RoomCategory.Blueprint:  return "#0093ec";
-                case RoomCategory.Bedroom:    return "#9A6FCF";
-                case RoomCategory.Hallway:    return "#E78F52";
-                case RoomCategory.GreenRoom:  return "#52B74F";
-                case RoomCategory.Shop:       return "#D2BE60";
-                case RoomCategory.RedRoom:    return "#C20F00";
-                case RoomCategory.Blackprint: return "#6A6E7B";
+                case RoomCategory.RedRoom:    return 0;
+                case RoomCategory.GreenRoom:  return 1;
+                case RoomCategory.Hallway:    return 2;
+                case RoomCategory.Bedroom:    return 3;
+                case RoomCategory.Shop:       return 4;
+                case RoomCategory.Blackprint: return 5;
+                case RoomCategory.Blueprint:  return 6;
             }
-            return null;
+            return 99;
         }
 
         public static string TokenOf(RoomCategory c)
@@ -419,43 +453,97 @@ namespace BluePrince.RoomTools.Editor
             return shape == RoomShape.DeadEnd;
         }
 
+        /// <summary>
+        /// The type line as PLAIN, comma-separated tokens - `Drafting, Blueprint, Dead End`.
+        ///
+        /// Colour is NOT applied here. It is added by the exporter, so the value sitting on
+        /// the room component stays readable and an author can add or remove a keyword by
+        /// typing a word rather than by editing markup. Nothing is lost: gameplay reads this
+        /// string with `StringContains`, which never sees the colour tags anyway.
+        /// </summary>
         public static string Build(RoomProfile p, bool deadEnd)
         {
             var parts = new List<string>();
 
-            // Slot 1 - behaviour. Uncoloured except Puzzle. Emitted in selection order.
+            // Slot 1 - behaviour, in selection order.
             if (p.Behaviours != null)
-            {
-                foreach (var b in p.Behaviours)
-                {
-                    parts.Add(b == RoomBehaviour.Puzzle
-                        ? "<color=#53A8A5>" + b + "</color>"
-                        : b.ToString());
-                }
-            }
+                foreach (var b in p.Behaviours) parts.Add(b.ToString());
 
-            // Slot 2 - categories, in the declared order. NOT deduplicated: BUNK ROOM
+            // Slot 2 - categories, sorted into the order the game prints them rather than
+            // the order the author happened to tick them. NOT deduplicated: BUNK ROOM
             // carries `Bedroom` twice and counts as two bedrooms under StringContains,
             // so a repeat is meaningful authoring, not a typo.
             if (p.Categories != null)
             {
-                foreach (var c in p.Categories)
-                    parts.Add("<color=" + ColourOf(c) + ">" + TokenOf(c) + "</color>");
+                var ordered = new List<RoomCategory>(p.Categories);
+                ordered.Sort((a, b) => CategoryRank(a).CompareTo(CategoryRank(b)));
+                foreach (var c in ordered) parts.Add(TokenOf(c));
             }
 
             // Slot 3 - shape.
-            if (deadEnd) parts.Add("<color=#6A6E7B>Dead End</color>");
+            if (deadEnd) parts.Add("Dead End");
 
             // Slot 4 - placement. Addition, Outer Room and Objective never co-occur in
             // stock data, so this holds at most one.
             if (p.OuterRoom) parts.Add("Outer Room");
-            else if (p.Addition) parts.Add("<color=#FFEDA3>Addition</color>");
+            else if (p.Addition) parts.Add("Addition");
 
-            var sb = new StringBuilder();
-            for (var i = 0; i < parts.Count; i++)
+            return string.Join(", ", parts.ToArray());
+        }
+
+        /// <summary>Colour for any token, or null when the token is left uncoloured.</summary>
+        public static string ColourOfToken(string token)
+        {
+            switch (token)
             {
-                if (i > 0) sb.Append(", ");
-                sb.Append(parts[i]);
+                case "Blueprint":  return "#0093ec";
+                case "Bedroom":    return "#9A6FCF";
+                case "Hallway":    return "#E78F52";
+                case "Green Room": return "#52B74F";
+                case "Shop":       return "#D2BE60";
+                case "Red Room":   return "#C20F00";
+                case "Blackprint": return "#6A6E7B";
+                case "Dead End":   return "#6A6E7B";
+                case "Addition":   return "#FFEDA3";
+                case "Puzzle":     return "#53A8A5";
+            }
+            // Uncoloured in stock data: Outer Room, Objective, and the remaining
+            // behaviour words - Drafting, Mechanical, Tomorrow, Spread, Entry, Permanent.
+            return null;
+        }
+
+        /// <summary>
+        /// Wrap each known token of a plain line in the colour the game uses. Called by the
+        /// exporter, so authors never handle markup.
+        ///
+        /// TWO THINGS THIS DELIBERATELY DOES NOT DO.
+        ///
+        /// It does not touch a line that ALREADY contains markup - if the author wrote
+        /// `&lt;color=...&gt;` themselves, the string is passed through untouched. Rooms authored
+        /// before colour moved to the exporter hold rich text in `TypeText`, and they must
+        /// keep exporting exactly as before.
+        ///
+        /// It does not colour the quoted `"Dead End"` form. That is a DIFFERENT token from
+        /// `Dead End` - three stock rooms carry it and none of them is a dead end - so
+        /// matching it here would merge two categories the game keeps apart. It exports
+        /// uncoloured; hand-write the markup if a room needs it.
+        /// </summary>
+        public static string Colourise(string plain)
+        {
+            if (string.IsNullOrWhiteSpace(plain)) return plain;
+            if (plain.IndexOf("<color=", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return plain;
+
+            var tokens = plain.Split(',');
+            var sb = new StringBuilder();
+            for (var i = 0; i < tokens.Length; i++)
+            {
+                var t = tokens[i].Trim();
+                if (t.Length == 0) continue;
+                if (sb.Length > 0) sb.Append(", ");
+                var colour = ColourOfToken(t);
+                if (colour == null) sb.Append(t);
+                else sb.Append("<color=").Append(colour).Append('>').Append(t).Append("</color>");
             }
             return sb.ToString();
         }
