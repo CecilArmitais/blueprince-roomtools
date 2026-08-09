@@ -420,10 +420,10 @@ namespace BluePrince.RoomTools.Editor
             // makes that class of inconsistency unrepresentable.
             sb.AppendLine("  \"room\": {");
             sb.AppendLine($"    \"roomType\": {Quote(room.RoomType)},");
-            sb.AppendLine($"    \"wallNorth\": {Quote(WallFor(doors, room, "N"))},");
-            sb.AppendLine($"    \"wallSouth\": {Quote(WallFor(doors, room, "S"))},");
-            sb.AppendLine($"    \"wallEast\": {Quote(WallFor(doors, room, "E"))},");
-            sb.AppendLine($"    \"wallWest\": {Quote(WallFor(doors, room, "W"))},");
+            sb.AppendLine($"    \"wallNorth\": {Quote(WallFor(doors, "N"))},");
+            sb.AppendLine($"    \"wallSouth\": {Quote(WallFor(doors, "S"))},");
+            sb.AppendLine($"    \"wallEast\": {Quote(WallFor(doors, "E"))},");
+            sb.AppendLine($"    \"wallWest\": {Quote(WallFor(doors, "W"))},");
             sb.AppendLine($"    \"roomSize\": {room.RoomSize:F1},");
             sb.AppendLine("    \"cornerCase\": false,");
             sb.AppendLine("    \"randomRotation\": true,");
@@ -576,11 +576,15 @@ namespace BluePrince.RoomTools.Editor
         /// authored facing south and rotated on placement - all 101 stock room
         /// templates declare WallSouth = Door, so there is no author choice here to
         /// take away.
+        ///
+        /// THIS IS UNCONDITIONAL NOW. `BpRoom.DeriveWallsFromDoors` used to gate it,
+        /// and its false branch returned Closed for every side - skipping the doorless
+        /// case above along with everything else, which is precisely the unplaceable
+        /// silent failure this method exists to prevent. The toggle is gone rather
+        /// than fixed; see ROADMAP.md for the four-dropdown replacement.
         /// </summary>
-        private static string WallFor(List<DoorRecord> doors, BpRoom room, string dir)
+        private static string WallFor(List<DoorRecord> doors, string dir)
         {
-            if (!room.DeriveWallsFromDoors) return "Closed";
-
             if (doors.Count == 0)
                 return dir == "S" ? "Door" : "Closed";
 

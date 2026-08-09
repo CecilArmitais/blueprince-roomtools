@@ -109,10 +109,30 @@ namespace BluePrince.RoomTools
                  "-textless variants of Icon. Resolved by name at load time.")]
         public Texture2D[] ExtraIcons;
 
-        [Header("Geometry")]
-        [Tooltip("Grid footprint. 10 on 100 of the game's 101 rooms; the sole " +
-                 "exception is the Conservatory at 15.")]
-        public float RoomSize = 10f;
+        // ROOM SIZE IS NOT AUTHORABLE, and it is a property rather than a hidden
+        // field so a scene saved when it WAS editable cannot carry a stale value.
+        //
+        // It was an editable float defaulting to 10. Nobody knows what the game does
+        // with it, which makes it a setting an author cannot predict the result of.
+        // Measured across all 117 live Room components: 116 read 10.0, and the sole
+        // outlier is the Conservatory at 15.
+        //
+        // The obvious guess - that it is how a room breaks through the mansion wall -
+        // is WRONG. That is a RoomType: `Border_buster`, carried by Morning Room,
+        // Tunnel, Greenhouse and Antechamber, all four of which sit at 10.0. The
+        // Conservatory is Generic, so its 15 is something else again. It also cannot
+        // be tile occupancy, or a 15-wide room would not fit the grid the other 116
+        // share.
+        //
+        // So one room disagrees and we cannot say why. Fixed at 10 until that is
+        // answered - see ROADMAP.md, "What Room.RoomSize actually controls".
+        public const float GridFootprint = 10f;
+
+        /// <summary>
+        /// Grid footprint. Fixed - see the note above. Kept as an instance property so
+        /// call sites read as they always did.
+        /// </summary>
+        public float RoomSize { get { return GridFootprint; } }
 
         // NO FLOOR FIELDS. There used to be three - a mesh, a toggle and a slab
         // size - and the API would synthesise a floor from them.
@@ -135,11 +155,19 @@ namespace BluePrince.RoomTools
                  "are special cases like Entrance and Garage.")]
         public string RoomType = "Generic";
 
-        [Tooltip("Walls are DERIVED from your door markers - a wall with a door " +
-                 "marker on it is a Door, everything else is Closed. The game's " +
-                 "own rooms disagree with themselves here in 9 cases; deriving " +
-                 "removes the possibility.")]
-        public bool DeriveWallsFromDoors = true;
+        // WALLS ARE ALWAYS DERIVED from the door markers - a side with a door is a
+        // Door, everything else is Closed. The game's own rooms disagree with
+        // themselves in 9 cases; deriving removes the possibility.
+        //
+        // There used to be a `DeriveWallsFromDoors` toggle here. Turning it OFF made
+        // the exporter return Closed for all four sides AND skip the doorless-dead-end
+        // net that otherwise forces WallSouth = Door - producing a room with no
+        // entrance, unplaceable, with nothing logged. There was no configuration in
+        // which false was the right answer, so it was a footgun with no upside.
+        //
+        // What should eventually replace it is four per-wall dropdowns, Door / Window /
+        // Wall. That needs window support first, which is its own research task -
+        // see ROADMAP.md, "Wall configuration should be four dropdowns".
 
         [Tooltip("Fallback material for anything that has none. The default is a " +
                  "GAME material and an ATLAS - on meshes whose UVs were not made " +
