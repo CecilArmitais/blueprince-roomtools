@@ -482,6 +482,45 @@ namespace BluePrince.RoomTools.Editor
             return string.Join(", ", parts.ToArray());
         }
 
+        /// <summary>
+        /// The leading pad a behaviour token needs so the game's own icon for it does not
+        /// overlap the text, or null for a token that has no icon.
+        ///
+        /// Measured on the live game 2026-08-09 across every stock room whose type line
+        /// leads with one of these. The shape is always the same - three ordinary spaces
+        /// then ONE space at a token-specific size - and only the size varies:
+        ///
+        ///     Drafting    size 4    12 of 12 leading cases
+        ///     Mechanical  size 5     7 of 8
+        ///     Tomorrow    size 5    10 of 12
+        ///     Puzzle      size 5     5 of 7
+        ///     Spread      size 3     6 of 6
+        ///     Entry       size 4     6 of 8   (BALLROOM and BEDROOM use 3)
+        ///     Permanent   NO PAD     2 of 2   (ENTRANCE HALL, THE FOUNDATION, both flush)
+        ///
+        /// The minorities are not a different convention. They move a space across the
+        /// size tag (`__&lt;size=4&gt; &lt;/size&gt;_Drafting`) for the same total width, or shrink
+        /// the whole line with an outer `&lt;size&gt;` and pad in plain spaces to match - which
+        /// is what AQUARIUM (electric eel) does at size 3.3 with its nine tokens.
+        ///
+        /// Non-behaviour lines carry no pad at all: `&lt;color=#0093ec&gt;Blueprint,&lt;/color&gt;
+        /// Objective` starts flush. So this is per-token, not a global indent.
+        /// </summary>
+        public static string PadFor(string token)
+        {
+            switch (token)
+            {
+                case "Drafting":   return "   <size=4> </size>";
+                case "Entry":      return "   <size=4> </size>";
+                case "Mechanical": return "   <size=5> </size>";
+                case "Tomorrow":   return "   <size=5> </size>";
+                case "Puzzle":     return "   <size=5> </size>";
+                case "Spread":     return "   <size=3> </size>";
+            }
+            // Permanent has no icon and no pad, and neither does any category token.
+            return null;
+        }
+
         /// <summary>Colour for any token, or null when the token is left uncoloured.</summary>
         public static string ColourOfToken(string token)
         {
@@ -527,11 +566,25 @@ namespace BluePrince.RoomTools.Editor
 
             var tokens = plain.Split(',');
             var sb = new StringBuilder();
+            var first = true;
             for (var i = 0; i < tokens.Length; i++)
             {
                 var t = tokens[i].Trim();
                 if (t.Length == 0) continue;
                 if (sb.Length > 0) sb.Append(", ");
+
+                // The pad goes on the FIRST token only, and only if that token is a
+                // behaviour with an icon. Build() puts behaviours in slot 1, so in
+                // practice this is the behaviour if there is one - but the test is the
+                // token, not the position, because a hand-typed line may start elsewhere.
+                // A stock line never carries two behaviours, so one pad is all there is.
+                if (first)
+                {
+                    var pad = PadFor(t);
+                    if (pad != null) sb.Append(pad);
+                    first = false;
+                }
+
                 var colour = ColourOfToken(t);
                 if (colour == null) sb.Append(t);
                 else sb.Append("<color=").Append(colour).Append('>').Append(t).Append("</color>");
