@@ -66,9 +66,13 @@ namespace BluePrince.RoomTools.Editor
     /// is the reduced set, and each reduction is evidenced in
     /// `games/blue-prince/drafting-pipeline.md`:
     ///
-    /// - NORTH and SOUTH are ONE control. They are not two directional families -
-    ///   `NORTH PIERCE` names `SOUTH PIERCE` as its common deck and `SOUTH PIERCE` names
-    ///   `NORTH PIERCE` as its rare one. They are the two decks of a single family.
+    /// - NORTH and SOUTH are ONE control, because a north-pierce tile and a south-pierce
+    ///   tile load the SAME candidate lists: both assemblers set Array 1 = SOUTH PIERCE
+    ///   and Array 2 = NORTH PIERCE, differing only in Array 1 G. A room in either list is
+    ///   therefore a candidate in both directions, so two controls would imply a
+    ///   distinction the game does not make.
+    ///   (Not, as an earlier version of this comment said, because the two pools "name
+    ///   each other" as opposite decks - the roles are fixed, not swapped.)
     ///   East and west ARE separate lists and stay separate controls.
     /// - TIER is dropped. Tier 1 vs Tier 2/3 matches the RARE flag on every room but
     ///   BOUDOIR, so a tier control buys one room of accuracy for a concept an author
