@@ -40,15 +40,18 @@ namespace BluePrince.RoomTools.Editor
         private Vector2 _scroll;
 
         // The label column has to fit the longest label, or Unity clips it under the
-        // control - "Use High Rank Room Pools?" lost its final character at the default
-        // width, which is derived from the window size and knows nothing about our text.
+        // control - the default width is derived from the window size and knows nothing
+        // about our text, and a label once lost its final character to it.
         //
         // Measured rather than hardcoded so it cannot silently re-break: add a longer
         // label and this widens to suit. The measurement is cached because CalcSize is
         // not free and OnGUI runs on every repaint.
+        //
+        // Keep this list to labels that EXIST. "Use High Rank Room Pools?" was the longest
+        // and was removed with the control; leaving it here would pad the column for text
+        // nothing draws.
         private static readonly string[] LongestLabels =
         {
-            "Use High Rank Room Pools?",
             "Middle of the House",
             "Front and Back Rows",
         };
@@ -186,18 +189,12 @@ namespace BluePrince.RoomTools.Editor
                         "day; later on, it matters less."),
                     _profile.Rarity);
 
-                _profile.RarePools = EditorGUILayout.Toggle(
-                    new GUIContent("Use High Rank Room Pools?",
-                        "This room will appear in room pools that are less likely to show up " +
-                        "at low ranks of the house. This is a separate, secondary rarity " +
-                        "value; both this and the previous one matter in different ways for " +
-                        "drafting. If chosen, it will ONLY appear in those rarer pools and " +
-                        "not in the common ones, and vice versa if unselected."),
-                    _profile.RarePools);
-
-                var rarityWarn = RoomPools.RarityDeckWarning(_profile);
-                if (rarityWarn != null)
-                    EditorGUILayout.HelpBox(rarityWarn, MessageType.Warning);
+                // A "Use High Rank Room Pools?" toggle sat here, with a warning when it
+                // disagreed with Rarity. Both are gone. It claimed to put the room in
+                // pools that show up less at low ranks, and that is not a thing the pools
+                // do - the assembler hands C# all four of its lists at once and the band
+                // is read off the room. Rarity below is now the only rarity control, and
+                // it is sufficient: it is what the draw is actually weighted by.
 
                 using (new EditorGUI.DisabledScope(!outerOk))
                 {
@@ -262,13 +259,12 @@ namespace BluePrince.RoomTools.Editor
 
             if (pools.Length == 0)
             {
+                // The only way to reach this now is unticking every area and not marking
+                // the room outer. Gem cost and rarity cannot empty the list - neither is
+                // read when choosing pools - so the advice is simply to tick something.
                 EditorGUILayout.HelpBox(
-                    "Nothing matches these settings, so the room would never be offered to " +
-                    "the player.\n\n" +
-                    "Not every combination exists in the game. The front row has no high " +
-                    "rank version, the back row has no low rank version, and the wings only " +
-                    "offer free rooms. Try changing 'Use High Rank Room Pools?', setting the " +
-                    "gem cost to 0, or ticking more areas above.",
+                    "Nothing is ticked above, so the room would never be offered to the " +
+                    "player. Tick at least one area for it to appear in.",
                     MessageType.Warning);
             }
             else
@@ -402,10 +398,9 @@ namespace BluePrince.RoomTools.Editor
             room.IsDeadEnd = deadEndToken;
             room.TypeText = RoomTypeLine.Build(profile, deadEndToken);
 
-            // Two independent fields, deliberately. RarePools selects which DECK a pool
-            // draws the room from; BaseRarity weights how often it surfaces once drawn
-            // from. The form warns when they disagree beyond what stock data covers, and
-            // does not block - every combination is representable and works.
+            // The one rarity value there is. It weights how often the room surfaces once
+            // a pool has been chosen, and has no bearing on Pools above - which is why
+            // that line reads shape and direction only.
             room.BaseRarity = profile.BaseRarity;
 
             foreach (var path in Containers) MakePath(root.transform, path);

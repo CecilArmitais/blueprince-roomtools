@@ -62,31 +62,38 @@ namespace BluePrince.RoomTools.Editor
     /// Everything the Create Room form collects beyond shape, and the two strings it
     /// derives: the picker pool list and the card's type line.
     ///
-    /// WHY THESE CONTROLS AND NOT OTHERS. The full membership model has seven axes; this
-    /// is the reduced set, and each reduction is evidenced in
+    /// WHY THESE CONTROLS AND NOT OTHERS. The membership model has seven axes; this is the
+    /// reduced set, and each reduction is evidenced in
     /// `games/blue-prince/drafting-pipeline.md`:
     ///
+    /// - RARE vs COMMON is not a control, and neither is gem membership. Decompiling
+    ///   `RoomDraftContext` settled it: the assembler hands C# all four of its lists at
+    ///   once, and `CreateDeck` re-derives BOTH axes from the room itself - the band from
+    ///   `BaseRarity`, the cost from `GemCost > 0`. Which list a room arrived in is
+    ///   discarded. A pool name therefore decides WHERE the room can appear and nothing
+    ///   else, so one entry per assembler is the whole of membership.
     /// - NORTH and SOUTH are ONE control, because a north-pierce tile and a south-pierce
     ///   tile load the SAME candidate lists: both assemblers set Array 1 = SOUTH PIERCE
     ///   and Array 2 = NORTH PIERCE, differing only in Array 1 G. A room in either list is
     ///   therefore a candidate in both directions, so two controls would imply a
     ///   distinction the game does not make.
-    ///   (Not, as an earlier version of this comment said, because the two pools "name
-    ///   each other" as opposite decks - the roles are fixed, not swapped.)
-    ///   East and west ARE separate lists and stay separate controls.
-    /// - TIER is dropped. Tier 1 vs Tier 2/3 matches the RARE flag on every room but
-    ///   BOUDOIR, so a tier control buys one room of accuracy for a concept an author
-    ///   would have to learn.
+    ///   East and west ARE separate assemblers and stay separate controls.
+    /// - TIER is dropped. All three CENTER tiers load the same four lists, so which one a
+    ///   tile names cannot change what is drawn.
     /// - CORNER is dropped. Every `CORNER` pool member is a dead end or a corner by
     ///   rotator, so the shape already decides it.
-    /// - GEM COST is a value, not a flag. `G` membership and the price are one decision;
-    ///   splitting them lets an author express "G pool but free", which does not exist.
+    /// - GEM COST is the PRICE, and only the price. It no longer steers pool choice.
     ///
-    /// The result is a deliberate SUPERSET. Measured against baseline membership the full
-    /// model ran 94% precision at 99.7% recall - it essentially never omits a pool the
-    /// room belongs in, and offers roughly one extra per five correct. Pre-tick it; do not
-    /// present it as computed truth. Membership within eligibility is authored, and the
-    /// PIERCE families in particular are author judgement.
+    /// The result is still a deliberate SUPERSET: it ticks every region the shape allows,
+    /// and an author who wants the room confined unticks the rest. Trimming an over-broad
+    /// list is the easy edit; noticing a room never appears because nothing was ticked is
+    /// not.
+    ///
+    /// (An earlier version of this model split each region into common/rare and free/gem
+    /// variants, and quoted a 94%-precision/99.7%-recall fit against stock membership.
+    /// That figure measured agreement with how the SHIPPED rooms are filed, which is not
+    /// what this now aims at - it targets assemblers directly - so the number is gone
+    /// rather than restated.)
     /// </summary>
     public struct RoomProfile
     {
@@ -96,14 +103,11 @@ namespace BluePrince.RoomTools.Editor
         public bool AllowCentre;
 
         /// <summary>
-        /// Which DECK of a family the room joins - its `- RARE` lists instead of its
-        /// common ones. Entirely separate from <see cref="Rarity"/>: this is authored
-        /// membership, that is a draw weight. They correlate in the stock data because of
-        /// how the game was authored, not because either derives from the other.
+        /// `RoomTemplate.BaseRarity`. A DRAW WEIGHT, applied once a pool has already been
+        /// chosen - it never adds the room to a pool or removes it from one. This is the
+        /// only rarity control there is; the form used to carry a second "rare pools"
+        /// toggle beside it, which the assembler findings retired.
         /// </summary>
-        public bool RarePools;
-
-        /// <summary>`RoomTemplate.BaseRarity`. Independent of <see cref="RarePools"/>.</summary>
         public RoomRarity Rarity;
 
         public int GemCost;
@@ -158,8 +162,39 @@ namespace BluePrince.RoomTools.Editor
     {
         public const string Standalone = "STANDALONE ARRAY";
 
-        // Which board region each control owns. This partitions all 30 pools exactly
-        // once - verified by construction: 6 + 4 + 4 + 5 + 3 + 2 + 2 + 4 = 30.
+        // THE ELEVEN ASSEMBLERS, and the one list each is reached through.
+        //
+        // 15 pools carry an assembler FSM, but three pairs/triples load an identical SET
+        // of lists and are therefore the same assembler: CENTER Tier 1/2/3 collapse to
+        // one, CORNER Tier 1 and CORNER RARE to one, NORTH and SOUTH PIERCE to one. That
+        // leaves 11 real ones - the true room pools - and each has at least one EXCLUSIVE
+        // feed, a list no other assembler reads. Those are the eleven below.
+        //
+        //   assembler                 exclusive feed used here      control
+        //   CENTER                    CENTER - Tier 1               Centre
+        //   CORNER                    CORNER - Tier 1               shape
+        //   FRONT                     FRONT - Tier 1                N/S
+        //   FRONTBACK                 FRONTBACK - RARE              N/S
+        //   N/S PIERCE                SOUTH PIERCE                  N/S
+        //   EDGEPIERCE EAST           EDGEPIERCE EAST               East
+        //   EDGEPIERCE WEST           EDGEPIERCE WEST               West
+        //   EDGE ADVANCE EASTWING     EDGE ADVANCE EASTWING - G     East
+        //   EDGE RETREAT EASTTWING    EDGE RETREAT EASTTWING -  G   East
+        //   EDGE ADVANCE WESTWING     EDGE ADVANCE WESTWING - G     West
+        //   EDGE RETREAT WESTWING     EDGE RETREAT WESTWING -  G    West
+        //
+        // IGNORE THE `G` AND `RARE` IN THOSE NAMES. They describe the SLOT the list feeds,
+        // not the rooms in it, and C# re-derives band and cost from the room. A free
+        // Commonplace room in `EDGE ADVANCE EASTWING - G` lands in the free Commonplace
+        // deck. This is not a workaround: the four wing assemblers have no non-`G`
+        // exclusive feed at all, so without it they cannot be addressed SEPARATELY - only
+        // as a pair per wing, through the shared `EDGECREEP EAST`/`WEST` lists that both
+        // the advance and the retreat assembler read.
+        //
+        // The lists NOT used here are the shared ones - EDGECREEP EAST/WEST, EDGEPIERCE G,
+        // the EDGECREEP and EDGEPIERCE RARE pairs, FRONT - Tier 1 G, FRONTBACK G - RARE,
+        // FRONT - EMPTY. Each is read by 2-4 assemblers, so an entry leaks into regions
+        // the author did not tick.
         //
         // The direction words name the tile a door leads FROM, which is why FRONT and
         // FRONTBACK sit under north/south despite being reached by `E/W Creep`: they are
@@ -175,13 +210,17 @@ namespace BluePrince.RoomTools.Editor
         /// The real name is still shown after it: the `Pools` list on the room component
         /// holds these strings, so an author who wants to hand-edit later needs to
         /// recognise them.
+        ///
+        /// THERE IS NO LONGER A "costs gems" OR "rare find" TAG. An earlier version read
+        /// the `G` and `RARE` out of the pool name and appended one. That was always a
+        /// statement about the LIST rather than the room, and it is now plainly wrong:
+        /// this tool files free Commonplace rooms into `EDGE ADVANCE EASTWING - G` and
+        /// `FRONTBACK - RARE` deliberately, because those are the only exclusive feeds
+        /// those assemblers have. A tag reading "(rare find, costs gems)" on a free common
+        /// room would contradict the Gem Cost and Rarity fields sitting next to it.
         /// </summary>
         public static string Describe(string pool)
         {
-            var gem  = pool.EndsWith(" G") || pool.Contains(" G - ") || pool == "EDGEPIERCE G";
-            var rare = pool.Contains("RARE") || pool.Contains("Tier 2") || pool.Contains("Tier 3")
-                    || pool == "NORTH PIERCE" || pool == "NORTH PIERCE G";
-
             string where;
             if (pool == Standalone)                          where = "Outer Rooms";
             else if (pool.StartsWith("CENTER"))              where = "The middle of the house";
@@ -202,116 +241,93 @@ namespace BluePrince.RoomTools.Editor
             else if (pool.StartsWith("SOUTH PIERCE"))        where = "Out through the south wall";
             else                                            where = pool;
 
-            var tag = rare && gem ? "  (rare find, costs gems)"
-                    : rare       ? "  (rare find)"
-                    : gem        ? "  (costs gems)"
-                                 : "";
-            return where + tag;
+            return where;
         }
 
-        /// <summary>Pools this room should be pre-ticked into. Never null; may be empty.</summary>
+        /// <summary>
+        /// Pools this room should be pre-ticked into - ONE per reachable assembler, never
+        /// more. Never null; may be empty.
+        ///
+        /// Only shape and direction are read. `GemCost` and `Rarity` are deliberately NOT
+        /// consulted: C# re-derives both from the room after the assembler has handed over
+        /// its lists, so branching on them here can only change WHICH NAME reaches a given
+        /// assembler - or miss one entirely.
+        ///
+        /// The previous version branched on both, and every setting of them missed a
+        /// different assembler. Measured over a dead end with all directions ticked:
+        ///
+        ///     free  + common   8 pools   10/11   no FRONTBACK   <- the common case
+        ///     free  + rare     6 pools   10/11   no FRONT
+        ///     gem   + common   8 pools   10/11   no NS-PIERCE
+        ///     gem   + rare    10 pools   11/11
+        ///     this version    11 pools   11/11   for every room
+        ///
+        /// The free-and-common gap is the one that mattered, because it is what an author
+        /// gets by default: `FRONTBACK`'s only unshared feed is `FRONTBACK - RARE`, which
+        /// the old code emitted only when "rare pools" was ticked, so a free Commonplace
+        /// room could never be drafted onto the back row.
+        /// </summary>
         public static string[] For(RoomShape shape, RoomProfile p)
         {
             var pools = new List<string>();
-            var gem = p.Gem;
 
             // A 4-way has exactly one positional home. CORNER, every PIERCE family,
             // FRONT, FRONTBACK, EDGECREEP and EDGE ADVANCE/RETREAT all carry zero 4-ways
             // in the baseline, so anything but CENTER is unreachable.
             var fourWay = shape == RoomShape.FourWay;
+            // The PIERCE families carry zero straights as well as zero 4-ways.
             var straight = shape == RoomShape.Straight;
             var cornerShape = shape == RoomShape.DeadEnd || shape == RoomShape.Corner;
 
-            // ---- CENTER: the middle columns. It has no `- RARE` list of its own; its rare
-            // deck is built by merging Tier 2 and Tier 3.
+            // ---- CENTER: the middle of the board. All three of its tiers load the same
+            // four lists, so Tier 1 is not a choice about rarity - it is just the one of
+            // the six that is easiest to read back.
             //
-            // JOIN ONE TIER, NEVER BOTH. The merge is what makes this matter: whichever
-            // CENTER pool a tile names, that pool's assembler copies Tier 2 AND Tier 3 into
-            // the `Center Rare` buffer unconditionally. A room in both lists therefore
-            // lands in the rare deck TWICE and draws at roughly double the weight of any
-            // stock room there - silently, with nothing in the data looking wrong. Measured:
-            // zero of the six CENTER pools share a single member, in baseline or live.
-            //
-            // Tier 3 rather than Tier 2, because the game's own rarity-shift table treats
-            // Tier 2 as the UNCOMMON band and Tier 3 as the RARE one - `Rare` band states
-            // add Tier 3, `Uncommon` states add Tier 2, and no state adds both. Drafting
-            // cannot tell the two apart once merged, so this is an authoring convention
-            // rather than a mechanical difference; it is the game's convention.
-            if (p.AllowCentre)
-            {
-                var g = gem ? " G" : "";
-                pools.Add((p.RarePools ? "CENTER - Tier 3" : "CENTER - Tier 1") + g);
-            }
+            // ONE CENTER LIST, NEVER TWO. Whichever CENTER pool a tile names, its assembler
+            // copies Tier 2 AND Tier 3 into the `Center Rare` buffer unconditionally. A
+            // room in two of those lists is therefore enqueued TWICE and draws at roughly
+            // double weight - silently, with nothing in the data looking wrong. Emitting
+            // exactly one entry is what prevents it.
+            if (p.AllowCentre) pools.Add("CENTER - Tier 1");
 
-            // ---- CORNER: the four corner tiles. Shape-gated, not direction-gated, so it
-            // needs no control of its own.
-            if (cornerShape)
-            {
-                if (p.RarePools) pools.Add(gem ? "CORNER - RARE G" : "CORNER - RARE");
-                else pools.Add(gem ? "CORNER - Tier 1 G" : "CORNER - Tier 1");
-            }
-
-            // ---- PIERCE: outward through a boundary. Excludes straights AND 4-ways.
-            if (!fourWay && !straight)
-            {
-                // North/south is ONE family with two decks and no common-gem list.
-                if (p.AllowNorthSouth)
-                {
-                    if (p.RarePools) pools.Add(gem ? "NORTH PIERCE G" : "NORTH PIERCE");
-                    else if (!gem) pools.Add("SOUTH PIERCE");
-                }
-
-                // East and west are genuinely separate common lists; their rare and
-                // gem decks are shared and undirected, so either direction reaches them.
-                if (p.AllowEast || p.AllowWest)
-                {
-                    if (p.RarePools) pools.Add(gem ? "EDGEPIERCE - RARE G" : "EDGEPIERCE - RARE");
-                    else if (gem) pools.Add("EDGEPIERCE G");
-                    else
-                    {
-                        if (p.AllowEast) pools.Add("EDGEPIERCE EAST");
-                        if (p.AllowWest) pools.Add("EDGEPIERCE WEST");
-                    }
-                }
-            }
-
-            // ---- Everything below excludes 4-ways only.
             if (!fourWay)
             {
-                // EDGECREEP: along an east/west edge. Common deck is plain-only.
-                if (p.AllowEast || p.AllowWest)
-                {
-                    if (p.RarePools) pools.Add(gem ? "EDGECREEP - RARE G" : "EDGECREEP - RARE");
-                    else if (!gem)
-                    {
-                        if (p.AllowEast) pools.Add("EDGECREEP EAST");
-                        if (p.AllowWest) pools.Add("EDGECREEP WEST");
-                    }
-                }
+                // ---- CORNER: the four corner tiles. It has no control of its own - every
+                // `CORNER` member is a dead end or a corner by rotator, so the shape
+                // decides eligibility - but it is still gated on the PERIMETER ticks.
+                //
+                // Not on Centre: a corner tile is on a row and on a wing, never in the
+                // middle. Without this gate, unticking every area left the room in corners
+                // and only corners, which is not what "leave them all on unless you want
+                // the room confined" leads an author to expect. It also made the empty-list
+                // warning unreachable for the two shapes most likely to hit it.
+                if (cornerShape && (p.AllowNorthSouth || p.AllowEast || p.AllowWest))
+                    pools.Add("CORNER - Tier 1");
 
-                // FRONT is the front row and has NO rare deck.
-                // FRONTBACK is the back row and has NO common deck.
+                // ---- The front and back rows, plus piercing out through them. Three
+                // separate assemblers, one control - the rows are a pair the game never
+                // separates, and N/S pierce loads the same lists in both directions.
                 if (p.AllowNorthSouth)
                 {
-                    if (p.RarePools) pools.Add(gem ? "FRONTBACK G - RARE" : "FRONTBACK - RARE");
-                    else pools.Add(gem ? "FRONT - Tier 1 G" : "FRONT - Tier 1");
+                    pools.Add("FRONT - Tier 1");
+                    pools.Add("FRONTBACK - RARE");
+                    if (!straight) pools.Add("SOUTH PIERCE");
                 }
 
-                // EDGE ADVANCE / RETREAT: north and south along an edge column. All four
-                // are `G`-only - there is no plain equivalent - so they need a gem cost
-                // and carry no rare distinction.
-                if (gem)
+                // ---- Each wing: advancing north, retreating south, and piercing out
+                // sideways. Advance and retreat are separate assemblers even though they
+                // load an identical free list, because each also loads its own `- G` one.
+                if (p.AllowEast)
                 {
-                    if (p.AllowEast)
-                    {
-                        pools.Add("EDGE ADVANCE EASTWING - G");
-                        pools.Add("EDGE RETREAT EASTTWING -  G");
-                    }
-                    if (p.AllowWest)
-                    {
-                        pools.Add("EDGE ADVANCE WESTWING - G");
-                        pools.Add("EDGE RETREAT WESTWING -  G");
-                    }
+                    pools.Add("EDGE ADVANCE EASTWING - G");
+                    pools.Add("EDGE RETREAT EASTTWING -  G");
+                    if (!straight) pools.Add("EDGEPIERCE EAST");
+                }
+                if (p.AllowWest)
+                {
+                    pools.Add("EDGE ADVANCE WESTWING - G");
+                    pools.Add("EDGE RETREAT WESTWING -  G");
+                    if (!straight) pools.Add("EDGEPIERCE WEST");
                 }
             }
 
@@ -332,41 +348,12 @@ namespace BluePrince.RoomTools.Editor
             return shape == RoomShape.DeadEnd && gemCost == 0;
         }
 
-        /// <summary>
-        /// A warning when rarity and deck choice sit outside the range the stock data
-        /// covers, or null when they agree. NOT a block: the two are independent
-        /// mechanisms and every combination is representable and will work. This only
-        /// reports that no shipped room is authored the way this one is.
-        ///
-        /// The two thresholds are the game's own hard edges, measured across the baseline
-        /// pools rather than chosen:
-        ///
-        ///     no rarity-1 room appears in ANY `- RARE` pool     (8 pools)
-        ///     no rarity-4 room appears in ANY `Tier 1` pool     (6 pools)
-        ///
-        /// Everything between those is a skew, not a rule, so nothing else warns. Rarity 2
-        /// in a RARE pool is attested but sits at the bottom of that band, which is
-        /// mentioned rather than flagged.
-        /// </summary>
-        public static string RarityDeckWarning(RoomProfile p)
-        {
-            if (p.RarePools && p.Rarity == RoomRarity.Commonplace)
-            {
-                return "You have marked this room as rare to see at early ranks but "
-                     + "commonplace overall. While technically allowed, no room in the game "
-                     + "does this, and it will result in it being incredibly common at high "
-                     + "ranks, especially on earlier days. Consider adjusting one of the two "
-                     + "options.";
-            }
-            if (!p.RarePools && p.Rarity == RoomRarity.Rare)
-            {
-                return "You have marked this room as rare to see at late ranks despite a "
-                     + "Rare rarity (which normally is accompanied by showing up in higher "
-                     + "ranked room pools). While technically allowed, no room in the game "
-                     + "does this. Consider adjusting one of the two options.";
-            }
-            return null;
-        }
+        // `RarityDeckWarning` lived here. It warned when the old "rare pools" toggle
+        // disagreed with Rarity - rarity 1 in a `- RARE` pool, rarity 4 in a `Tier 1` one -
+        // on the evidence that no shipped room is authored either way. Both warnings are
+        // meaningless now: there is no second control to disagree with, and this tool
+        // files every room into `FRONTBACK - RARE` and the `- G` wing lists regardless of
+        // its band, because C# reads the band off the room rather than off the list.
 
         /// <summary>Why the outer checkbox is off, or null when it is available.</summary>
         public static string OuterBlockedReason(RoomShape shape, int gemCost)
