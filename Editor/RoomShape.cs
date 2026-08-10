@@ -49,17 +49,17 @@ namespace BluePrince.RoomTools.Editor
             return new string[0];
         }
 
-        public static string RotatorFor(RoomShape shape)
+        public static RoomRotator RotatorFor(RoomShape shape)
         {
             switch (shape)
             {
-                case RoomShape.DeadEnd:  return "Dead End Rotator";
-                case RoomShape.Straight: return "Straight Rotator";
-                case RoomShape.Corner:   return "Corner Rotator";
-                case RoomShape.TShape:   return "T Rotator";
-                case RoomShape.FourWay:  return "4way Rotator";
+                case RoomShape.DeadEnd:  return RoomRotator.DeadEnd;
+                case RoomShape.Straight: return RoomRotator.Straight;
+                case RoomShape.Corner:   return RoomRotator.Corner;
+                case RoomShape.TShape:   return RoomRotator.T;
+                case RoomShape.FourWay:  return RoomRotator.FourWay;
             }
-            return "Dead End Rotator";
+            return RoomRotator.DeadEnd;
         }
 
         public static string Describe(RoomShape shape)

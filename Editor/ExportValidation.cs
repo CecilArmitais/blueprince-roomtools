@@ -84,9 +84,13 @@ namespace BluePrince.RoomTools.Editor
                     "engine object's name, and the game's room lookup matches on that.");
 
             // The silent killers, checked here so they never reach the game.
-            if (string.IsNullOrWhiteSpace(room.RotatorTarget))
-                r.Error("RotatorTarget is empty. Opening a draft while standing in this room " +
-                        "would softlock the game.");
+            //
+            // The "RotatorTarget is empty" error is GONE, not relaxed. It guarded a typed
+            // string, where empty and misspelt were both reachable and both softlock the
+            // game on the next draft. RotatorTarget is an enum now, so neither state can
+            // be authored - the check has no failing input left to catch. The API's
+            // validator still checks the manifest's string, which is where a hand-written
+            // definition could still get it wrong.
             if (room.Pools == null || room.Pools.Length == 0)
                 r.Error("No pools. The room would be registered but never drawn.");
 
@@ -121,12 +125,12 @@ namespace BluePrince.RoomTools.Editor
             // AFTER the direction loop, because the expectation now depends on WHICH
             // sides carry doors, not merely how many.
             var expected = ExpectedRotator(doorDirs);
-            if (expected != null &&
-                !string.Equals(expected, room.RotatorTarget, System.StringComparison.OrdinalIgnoreCase))
+            if (expected.HasValue && expected.Value != room.RotatorTarget)
             {
                 var sideList = string.Join("+", new List<string>(doorDirs).ToArray());
-                r.Warn($"doors on {sideList} normally use '{expected}', but RotatorTarget is " +
-                       $"'{room.RotatorTarget}'. The room may be offered where its doors cannot " +
+                r.Warn($"doors on {sideList} normally use '{RoomRotators.NameOf(expected.Value)}', " +
+                       $"but the rotator is '{RoomRotators.NameOf(room.RotatorTarget)}'. " +
+                       "The room may be offered where its doors cannot " +
                        "all connect - the rotator decides which grid positions it is legal in, " +
                        "and the doors decide where you can actually walk.");
             }
@@ -471,17 +475,17 @@ namespace BluePrince.RoomTools.Editor
         /// and the case an author is most likely to get wrong is the one that was
         /// unchecked.
         /// </summary>
-        private static string ExpectedRotator(ICollection<string> sides)
+        private static RoomRotator? ExpectedRotator(ICollection<string> sides)
         {
             switch (sides.Count)
             {
-                case 0: return "Dead End Rotator";
-                case 3: return "T Rotator";
-                case 4: return "4way Rotator";
+                case 0: return RoomRotator.DeadEnd;
+                case 3: return RoomRotator.T;
+                case 4: return RoomRotator.FourWay;
                 case 2:
                     var opposite = (sides.Contains("N") && sides.Contains("S"))
                                 || (sides.Contains("E") && sides.Contains("W"));
-                    return opposite ? "Straight Rotator" : "Corner Rotator";
+                    return opposite ? RoomRotator.Straight : RoomRotator.Corner;
             }
             // One door is a shape the game does not use: 1-door rooms exist only as
             // one-off exceptions. No expectation worth asserting.

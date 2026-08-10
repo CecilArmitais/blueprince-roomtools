@@ -379,8 +379,12 @@ namespace BluePrince.RoomTools.Editor
             // deriving them removed.
             Str(sb, "id", room.Id);
             Str(sb, "name", room.Name);
-            Str(sb, "rotatorTarget", room.RotatorTarget);
-            Num(sb, "baseRarity", room.BaseRarity);
+            // THE WIRE FORMAT IS UNCHANGED. Both of these are enums on the component now,
+            // but the manifest still carries the game's exact rotator NAME and the 1-4
+            // INT, so the API needs no change and no schema bump - the enums are an
+            // authoring affordance, not a format.
+            Str(sb, "rotatorTarget", RoomRotators.NameOf(room.RotatorTarget));
+            Num(sb, "baseRarity", (int)room.BaseRarity);
             Num(sb, "roomCount", room.RoomCount);
             Num(sb, "gemCost", room.GemCost);
             Bool(sb, "isDeadEnd", room.IsDeadEnd);

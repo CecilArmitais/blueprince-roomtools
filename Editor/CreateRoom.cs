@@ -401,7 +401,7 @@ namespace BluePrince.RoomTools.Editor
             // The one rarity value there is. It weights how often the room surfaces once
             // a pool has been chosen, and has no bearing on Pools above - which is why
             // that line reads shape and direction only.
-            room.BaseRarity = profile.BaseRarity;
+            room.BaseRarity = profile.Rarity;
 
             foreach (var path in Containers) MakePath(root.transform, path);
 
@@ -454,7 +454,7 @@ namespace BluePrince.RoomTools.Editor
             {
                 Debug.Log(
                     "[RoomTools] created a " + shape + " room: " + RoomShapes.Describe(shape) +
-                    ", rotator '" + RoomShapes.RotatorFor(shape) + "', " + fsms.Count +
+                    ", rotator '" + RoomRotators.NameOf(RoomShapes.RotatorFor(shape)) + "', " + fsms.Count +
                     " FSM document(s) wired.\n" +
                     "   The doors are STRUCTURE ONLY - Door Code, Door Quads and DeadEndFinder, " +
                     "with the trigger volume. Add your own art under each door; the stock rooms " +

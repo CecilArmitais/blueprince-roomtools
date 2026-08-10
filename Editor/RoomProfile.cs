@@ -39,24 +39,10 @@ namespace BluePrince.RoomTools.Editor
         Permanent,
     }
 
-    /// <summary>
-    /// `RoomTemplate.BaseRarity`, 1-4. The names are the GAME'S OWN - the Conservatory's
-    /// rarity selector has four states called exactly `CommonPlace`, `Standard`, `Unusual`
-    /// and `Rare`, mapping to 1-4 in that order.
-    ///
-    /// This is a DRAW WEIGHT, not a pool filter. Rarity never adds or removes a room from
-    /// a pool; it decides how often the room surfaces once a pool has been chosen, against
-    /// a week x slot x rank probability table. Lower is drawn far more often - at Week 1
-    /// rank 1 a Commonplace room is roughly 9,950x more likely than a Rare one, though by
-    /// late Week 3 the bands are nearly flat.
-    /// </summary>
-    public enum RoomRarity
-    {
-        Commonplace = 1,
-        Standard    = 2,
-        Unusual     = 3,
-        Rare        = 4,
-    }
+    // RoomRarity MOVED to Runtime/RoomEnums.cs. BpRoom needs it, BpRoom is in the
+    // runtime assembly, and a runtime assembly cannot reference an editor one. The
+    // profile below still uses it - editor code can see runtime types.
+
 
     /// <summary>
     /// Everything the Create Room form collects beyond shape, and the two strings it
@@ -137,7 +123,11 @@ namespace BluePrince.RoomTools.Editor
             };
         }
 
-        /// <summary>`RoomTemplate.BaseRarity`, as the 1-4 the game stores.</summary>
+        /// <summary>
+        /// The 1-4 the game stores. Kept for anything that wants the number; BpRoom now
+        /// takes <see cref="Rarity"/> itself, so the enum survives the round trip rather
+        /// than being flattened and re-widened.
+        /// </summary>
         public int BaseRarity { get { return (int)Rarity; } }
 
         public bool Gem { get { return GemCost > 0; } }

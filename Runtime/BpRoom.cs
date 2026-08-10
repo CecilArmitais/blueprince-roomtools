@@ -38,15 +38,17 @@ namespace BluePrince.RoomTools
         public string Name = "My Room";
 
         [Header("Draftability - mistakes here fail SILENTLY")]
-        [Tooltip("Rotator object name. A wrong or empty value SOFTLOCKS the game " +
-                 "when a draft is opened while standing in this room.\n\n" +
-                 "Copy the whole row - rotator, walls and doors are one decision:\n" +
-                 "  dead end  Dead End Rotator   walls C/D/C/C   no doors\n" +
-                 "  straight  Straight Rotator   walls D/D/C/C   N,S\n" +
-                 "  corner    Corner Rotator     walls C/D/C/D   S,W\n" +
-                 "  T         T Rotator          walls C/D/D/D   S,E,W\n" +
-                 "  4-way     4way Rotator       walls D/D/D/D   N,S,E,W")]
-        public string RotatorTarget = "Dead End Rotator";
+        [Tooltip("The room's shape, as the rotator its engine points at. A wrong value " +
+                 "SOFTLOCKS the game when a draft is opened while standing here.\n\n" +
+                 "Rotator, walls and doors are one decision - Create Room sets all three " +
+                 "together, and changing this alone will disagree with the doors you " +
+                 "actually built:\n" +
+                 "  Dead End   walls C/D/C/C   no doors\n" +
+                 "  Straight   walls D/D/C/C   N,S\n" +
+                 "  Corner     walls C/D/C/D   S,W\n" +
+                 "  T          walls C/D/D/D   S,E,W\n" +
+                 "  FourWay    walls D/D/D/D   N,S,E,W")]
+        public RoomRotator RotatorTarget = RoomRotator.DeadEnd;
 
         [Tooltip("Picker lists this room can be drawn from. At least one is " +
                  "required or it is never offered. Positional pools also " +
@@ -61,13 +63,16 @@ namespace BluePrince.RoomTools
         public int RoomCount = 1;
 
         [Header("Database record")]
-        [Range(0, 4)]
-        [Tooltip("1-4 are the draftable tiers. 0 appears to mean 'not draftable'. " +
-                 "This is the ONLY rarity setting. The engine's separate RARITY " +
-                 "string is the room's CURRENT rarity, which the game shifts at " +
-                 "runtime, and the exporter derives it from this so the card can " +
-                 "never display a tier the room does not actually draw from.")]
-        public int BaseRarity = 1;
+        [Tooltip("How often this room surfaces once a pool has been chosen. It never adds " +
+                 "or removes the room from a pool.\n\n" +
+                 "Lower is drawn far more often - at rank 1 on the first week a " +
+                 "Commonplace room is roughly 9,950x more likely than a Rare one, though " +
+                 "the bands flatten out by the third week.\n\n" +
+                 "This is the ONLY rarity setting. The engine's separate RARITY string is " +
+                 "the room's CURRENT rarity, which the game shifts at runtime, and the " +
+                 "exporter derives it from this so the card can never display a tier the " +
+                 "room does not actually draw from.")]
+        public RoomRarity BaseRarity = RoomRarity.Commonplace;
 
         public int GemCost;
         public bool IsDeadEnd;
