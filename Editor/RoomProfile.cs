@@ -215,60 +215,124 @@ namespace BluePrince.RoomTools.Editor
         // FRONTBACK sit under north/south despite being reached by `E/W Creep`: they are
         // the front and back ROWS. See the door-label table in drafting-pipeline.md.
 
+        // ------------------------------------------------------------------
+        // NAMING POOLS FOR AUTHORS
+        //
+        // The internal names are the designers' shorthand for a MOVE across the board -
+        // "creep" is sliding along a row or column, "pierce" is drafting outward through
+        // the boundary, "advance" and "retreat" are north and south along a wing - and
+        // none of that is guessable from the string.
+        //
+        // Both the names and the descriptions below are stated as WHERE THE ROOM ENDS UP,
+        // because that is the question an author is actually asking. That framing is only
+        // safe because it was measured: a tile's `<Direction>PlanPick` names the pool for
+        // the room placed on its NEIGHBOUR, so a pool's reach is its set of DESTINATIONS,
+        // not the tiles that name it. Censused live 2026-08-10 over all 45 grid tiles,
+        // with positions read off the transforms rather than derived:
+        //
+        //   Central      cols 2-4, ranks 2-8         (21 tiles)
+        //   Corners      tiles 1, 5, 41, 45
+        //   Front E/W    tiles 2, 4                  Back E/W   tiles 42, 44
+        //   Front N/S    tiles 2, 4 from the north   Back N/S   tiles 42, 44 from the south
+        //   East wing    col 5, ranks 2-8            West wing  col 1, ranks 2-8
+        //
+        // TILES 3 AND 43 ARE NEVER A DESTINATION - zero occurrences across all 15 pools,
+        // every approach to them authored `ABORT`. They are the front and back centres,
+        // and the two rooms that are engine-defined but sit in ZERO placement feeds are
+        // ENTRANCE HALL and ANTECHAMBER. Hence "non-entrance hall" and "non-antechamber"
+        // in the descriptions, and hence TWO central tiles per row rather than three.
+        //
+        // A room in a CENTER or CORNER list reaches more than the tiles naming that list,
+        // which is why those two descriptions are the broadest here: every CENTER
+        // assembler sets `Array 1 := CENTER - Tier 1` and `CORNER - RARE`'s sets
+        // `Array 1 := CORNER - Tier 1`, so one entry serves the whole family.
+        //
+        // THERE IS NO "costs gems" OR "rare find" TAG. An earlier version read the `G` and
+        // `RARE` out of the pool name and appended one. That was always a statement about
+        // the LIST rather than the room, and it is plainly wrong now: this tool files free
+        // Commonplace rooms into `EDGE ADVANCE EASTWING - G` and `FRONTBACK - RARE`
+        // deliberately, because those are the only exclusive feeds those assemblers have.
+        // "(rare find, costs gems)" on a free common room would contradict the Gem Cost
+        // and Rarity fields sitting next to it.
+        // ------------------------------------------------------------------
+
         /// <summary>
-        /// Plain-English name for a pool, for display only. The internal names are the
-        /// designers' shorthand for a MOVE across the board - "creep" is sliding along a
-        /// row or column, "pierce" is drafting outward through the boundary, "advance" and
-        /// "retreat" are north and south along a wing - and none of that is guessable from
-        /// the string. The meanings come from the door labels authored on the grid tiles.
-        ///
-        /// The real name is still shown after it: the `Pools` list on the room component
-        /// holds these strings, so an author who wants to hand-edit later needs to
+        /// Short author-facing NAME for a pool. Pair it with <see cref="Explain"/>, and
+        /// keep the real pool string reachable too - the `Pools` list on the room
+        /// component holds those strings, so an author hand-editing later has to
         /// recognise them.
-        ///
-        /// THERE IS NO LONGER A "costs gems" OR "rare find" TAG. An earlier version read
-        /// the `G` and `RARE` out of the pool name and appended one. That was always a
-        /// statement about the LIST rather than the room, and it is now plainly wrong:
-        /// this tool files free Commonplace rooms into `EDGE ADVANCE EASTWING - G` and
-        /// `FRONTBACK - RARE` deliberately, because those are the only exclusive feeds
-        /// those assemblers have. A tag reading "(rare find, costs gems)" on a free common
-        /// room would contradict the Gem Cost and Rarity fields sitting next to it.
         /// </summary>
         public static string Describe(string pool)
         {
-            string where;
-            if (pool == Standalone)                          where = "Outer Rooms";
-            else if (pool.StartsWith("CENTER"))              where = "The middle of the house";
-            else if (pool.StartsWith("CORNER"))              where = "The four corner spaces";
-            // FRONT is rank 1 and FRONTBACK is rank 9 - the near and far rows, and DISJOINT
-            // despite the second name reading as though it covered both. Verified live
-            // 2026-08-10 against every pool-carrying tile; see the census on `For` below.
-            else if (pool.StartsWith("FRONTBACK"))           where = "Along the back row";
-            else if (pool.StartsWith("FRONT"))               where = "Along the front row";
-            else if (pool.StartsWith("EDGE ADVANCE EAST"))   where = "Heading north up the east wing";
-            else if (pool.StartsWith("EDGE ADVANCE WEST"))   where = "Heading north up the west wing";
-            else if (pool.StartsWith("EDGE RETREAT EAST"))   where = "Heading south down the east wing";
-            else if (pool.StartsWith("EDGE RETREAT WEST"))   where = "Heading south down the west wing";
-            else if (pool.StartsWith("EDGECREEP EAST"))      where = "Along the east edge";
-            else if (pool.StartsWith("EDGECREEP WEST"))      where = "Along the west edge";
-            else if (pool.StartsWith("EDGECREEP"))           where = "Along either side edge";
-            else if (pool.StartsWith("EDGEPIERCE EAST"))     where = "Out through the east wall";
-            else if (pool.StartsWith("EDGEPIERCE WEST"))     where = "Out through the west wall";
-            else if (pool.StartsWith("EDGEPIERCE"))          where = "Out through either side wall";
-            // BOTH N/S PIERCE LISTS SAY "north or south", and that is not vagueness - it
-            // is what the assemblers do. Each of the two loads BOTH lists (read live
-            // 2026-08-10: NORTH PIERCE takes Array 1 from SOUTH PIERCE, SOUTH PIERCE takes
-            // Array 2 from NORTH PIERCE), so a room in either is a candidate in both
-            // directions and neither name can promise one wall. Their tiles bear it out:
-            // rank 2 for the south pierce, rank 8 for the north.
-            //
-            // This is unlike EDGEPIERCE EAST/WEST below, which really are separate
-            // assemblers with separate exclusive feeds and so keep their single direction.
-            else if (pool.StartsWith("NORTH PIERCE"))        where = "Out through the north or south wall";
-            else if (pool.StartsWith("SOUTH PIERCE"))        where = "Out through the north or south wall";
-            else                                            where = pool;
+            if (pool == Standalone)                          return "Outer Room";
+            if (pool.StartsWith("CENTER"))                   return "Central";
+            if (pool.StartsWith("CORNER"))                   return "Corners";
+            // FRONTBACK IS TESTED FIRST because "FRONTBACK".StartsWith("FRONT") is true.
+            // The two are the back and front rows respectively, and are DISJOINT despite
+            // the first name reading as though it covered both.
+            if (pool.StartsWith("FRONTBACK"))                return "Back drafted from the East/West";
+            if (pool.StartsWith("FRONT"))                    return "Front drafted from the East/West";
+            // Advance is northward travel, so the room is approached FROM the south.
+            if (pool.StartsWith("EDGE ADVANCE EAST"))        return "East Wing drafted from the South";
+            if (pool.StartsWith("EDGE ADVANCE WEST"))        return "West Wing drafted from the South";
+            if (pool.StartsWith("EDGE RETREAT EAST"))        return "East Wing drafted from the North";
+            if (pool.StartsWith("EDGE RETREAT WEST"))        return "West Wing drafted from the North";
+            if (pool.StartsWith("EDGEPIERCE EAST"))          return "East Wing drafted from the West";
+            if (pool.StartsWith("EDGEPIERCE WEST"))          return "West Wing drafted from the East";
+            // Both N/S pierce lists name ONE place, because each assembler loads BOTH
+            // lists - neither can promise a single wall. See the note on `For`.
+            if (pool.StartsWith("NORTH PIERCE"))             return "Front & Back drafted from the North/South";
+            if (pool.StartsWith("SOUTH PIERCE"))             return "Front & Back drafted from the North/South";
+            // SHARED LISTS. Not offered in the checklist - each is read by 2-4 assemblers,
+            // so an entry leaks into regions the author did not pick. Named only so a
+            // hand-edited room shows something legible.
+            if (pool.StartsWith("EDGECREEP EAST"))           return "East Wing (shared list)";
+            if (pool.StartsWith("EDGECREEP WEST"))           return "West Wing (shared list)";
+            if (pool.StartsWith("EDGECREEP"))                return "Both Wings (shared list)";
+            if (pool.StartsWith("EDGEPIERCE"))               return "Both Wings (shared list)";
+            return pool;
+        }
 
-            return where;
+        /// <summary>
+        /// The sentence explaining what <see cref="Describe"/> names. Every claim here is
+        /// measured; see the destination census in the block above.
+        /// </summary>
+        public static string Explain(string pool)
+        {
+            if (pool == Standalone)
+                return "The Outer Room pool.";
+            if (pool.StartsWith("CENTER"))
+                return "The central three columns, excluding the front and back rows.";
+            if (pool.StartsWith("CORNER"))
+                return "The four corner tiles of the house.";
+            if (pool.StartsWith("FRONTBACK"))
+                return "The two non-antechamber tiles at the back of the house, when " +
+                       "drafted from the east or west.";
+            if (pool.StartsWith("FRONT"))
+                return "The two non-entrance hall tiles at the front of the house, when " +
+                       "drafted from the east or west.";
+            if (pool.StartsWith("EDGE ADVANCE EAST"))
+                return "The East Wing tiles, excluding the corners, when drafted from the south.";
+            if (pool.StartsWith("EDGE ADVANCE WEST"))
+                return "The West Wing tiles, excluding the corners, when drafted from the south.";
+            if (pool.StartsWith("EDGE RETREAT EAST"))
+                return "The East Wing tiles, excluding the corners, when drafted from the north.";
+            if (pool.StartsWith("EDGE RETREAT WEST"))
+                return "The West Wing tiles, excluding the corners, when drafted from the north.";
+            if (pool.StartsWith("EDGEPIERCE EAST"))
+                return "The East Wing tiles, excluding the corners, when drafted from the west.";
+            if (pool.StartsWith("EDGEPIERCE WEST"))
+                return "The West Wing tiles, excluding the corners, when drafted from the east.";
+            if (pool.StartsWith("NORTH PIERCE") || pool.StartsWith("SOUTH PIERCE"))
+                return "The two non-entrance hall tiles at the front of the house when " +
+                       "drafted from the north and the two non-antechamber tiles at the " +
+                       "back of the house when drafted from the south. This is a shared " +
+                       "pool that cannot be split.";
+            if (pool.StartsWith("EDGECREEP") || pool.StartsWith("EDGEPIERCE"))
+                return "A shared list, read by several parts of the house at once. Not " +
+                       "offered as a choice, because an entry here reaches places you " +
+                       "did not pick.";
+            return "Not a pool this tool recognises.";
         }
 
         /// <summary>

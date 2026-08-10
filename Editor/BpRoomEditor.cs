@@ -220,10 +220,13 @@ namespace BluePrince.RoomTools.Editor
                 var pool = KnownPools[i];
                 var on = current.Contains(pool);
 
-                // The REAL pool name is shown alongside the plain-English one, because the
-                // Pools array holds these strings and an author hand-editing later has to
-                // recognise them.
-                var label = new GUIContent(RoomPools.Describe(pool), pool);
+                // Row reads as a PLACE; the tooltip carries the sentence explaining it and
+                // then the real pool name. The real name has to stay reachable because the
+                // Pools array holds these strings, and an author hand-editing later - or
+                // reading the exported manifest - has to recognise them.
+                var label = new GUIContent(
+                    RoomPools.Describe(pool),
+                    RoomPools.Explain(pool) + "\n\nPool name: " + pool);
                 var now = EditorGUILayout.ToggleLeft(label, on);
                 if (now == on) continue;
 
