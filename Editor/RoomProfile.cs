@@ -58,12 +58,23 @@ namespace BluePrince.RoomTools.Editor
     ///   `BaseRarity`, the cost from `GemCost > 0`. Which list a room arrived in is
     ///   discarded. A pool name therefore decides WHERE the room can appear and nothing
     ///   else, so one entry per assembler is the whole of membership.
-    /// - NORTH and SOUTH are ONE control, because a north-pierce tile and a south-pierce
-    ///   tile load the SAME candidate lists: both assemblers set Array 1 = SOUTH PIERCE
-    ///   and Array 2 = NORTH PIERCE, differing only in Array 1 G. A room in either list is
+    /// - N/S PIERCE is ONE control, because a north-pierce tile and a south-pierce tile
+    ///   load the SAME candidate lists: both assemblers set Array 1 = SOUTH PIERCE and
+    ///   Array 2 = NORTH PIERCE, differing only in Array 1 G. A room in either list is
     ///   therefore a candidate in both directions, so two controls would imply a
     ///   distinction the game does not make.
     ///   East and west ARE separate assemblers and stay separate controls.
+    /// - THE FRONT AND BACK ROWS SHARE A CONTROL, but NOT for the reason this file used
+    ///   to give. The old claim was that the game treats them as an inseparable pair;
+    ///   that was untested and it is false. `FRONT - Tier 1` is named only by rank-1
+    ///   tiles and `FRONTBACK - RARE` only by rank 9/10, no tile names both, and neither
+    ///   assembler reads the other's exclusive feed.
+    ///   They share a control because the THIRD pool on it cannot be split: `SOUTH
+    ///   PIERCE` serves both boundaries and sits at rank 2 and rank 8, so a front-only
+    ///   room would still be offered at the back of the house. A control that separates
+    ///   two of three pools is worse than one that separates none, because it reads as a
+    ///   guarantee. The room component's checklist addresses each pool individually and
+    ///   is where a room is actually confined.
     /// - TIER is dropped. All three CENTER tiers load the same four lists, so which one a
     ///   tile names cannot change what is drawn.
     /// - CORNER is dropped. Every `CORNER` pool member is a dead end or a corner by
@@ -83,6 +94,20 @@ namespace BluePrince.RoomTools.Editor
     /// </summary>
     public struct RoomProfile
     {
+        // ONE CONTROL, COVERING THREE ASSEMBLERS: the front row, the back row, and
+        // piercing out through the north/south boundary.
+        //
+        // The ROWS are separable and this used to claim otherwise - see the census on
+        // `For` - so this was briefly split into AllowFrontRow/AllowBackRow. That split is
+        // REVERTED, because the third pool defeats it: `SOUTH PIERCE` is the exclusive
+        // feed for an assembler pair that serves BOTH boundaries, and its tiles sit at
+        // rank 2 AND rank 8 (measured live 2026-08-10: tiles 7/9 south, 37/38/39 north).
+        // So a "front row only" room built here would still be offered near the back of
+        // the house through the pierce - confinement the checkbox implied and could not
+        // deliver.
+        //
+        // The rows remain separable where separating them WORKS: the room component's
+        // Room Pools checklist, which addresses each pool individually.
         public bool AllowNorthSouth;
         public bool AllowEast;
         public bool AllowWest;
@@ -215,6 +240,9 @@ namespace BluePrince.RoomTools.Editor
             if (pool == Standalone)                          where = "Outer Rooms";
             else if (pool.StartsWith("CENTER"))              where = "The middle of the house";
             else if (pool.StartsWith("CORNER"))              where = "The four corner spaces";
+            // FRONT is rank 1 and FRONTBACK is rank 9 - the near and far rows, and DISJOINT
+            // despite the second name reading as though it covered both. Verified live
+            // 2026-08-10 against every pool-carrying tile; see the census on `For` below.
             else if (pool.StartsWith("FRONTBACK"))           where = "Along the back row";
             else if (pool.StartsWith("FRONT"))               where = "Along the front row";
             else if (pool.StartsWith("EDGE ADVANCE EAST"))   where = "Heading north up the east wing";
@@ -227,8 +255,17 @@ namespace BluePrince.RoomTools.Editor
             else if (pool.StartsWith("EDGEPIERCE EAST"))     where = "Out through the east wall";
             else if (pool.StartsWith("EDGEPIERCE WEST"))     where = "Out through the west wall";
             else if (pool.StartsWith("EDGEPIERCE"))          where = "Out through either side wall";
-            else if (pool.StartsWith("NORTH PIERCE"))        where = "Out through the north wall";
-            else if (pool.StartsWith("SOUTH PIERCE"))        where = "Out through the south wall";
+            // BOTH N/S PIERCE LISTS SAY "north or south", and that is not vagueness - it
+            // is what the assemblers do. Each of the two loads BOTH lists (read live
+            // 2026-08-10: NORTH PIERCE takes Array 1 from SOUTH PIERCE, SOUTH PIERCE takes
+            // Array 2 from NORTH PIERCE), so a room in either is a candidate in both
+            // directions and neither name can promise one wall. Their tiles bear it out:
+            // rank 2 for the south pierce, rank 8 for the north.
+            //
+            // This is unlike EDGEPIERCE EAST/WEST below, which really are separate
+            // assemblers with separate exclusive feeds and so keep their single direction.
+            else if (pool.StartsWith("NORTH PIERCE"))        where = "Out through the north or south wall";
+            else if (pool.StartsWith("SOUTH PIERCE"))        where = "Out through the north or south wall";
             else                                            where = pool;
 
             return where;
@@ -294,9 +331,43 @@ namespace BluePrince.RoomTools.Editor
                 if (cornerShape && (p.AllowNorthSouth || p.AllowEast || p.AllowWest))
                     pools.Add("CORNER - Tier 1");
 
-                // ---- The front and back rows, plus piercing out through them. Three
-                // separate assemblers, one control - the rows are a pair the game never
-                // separates, and N/S pierce loads the same lists in both directions.
+                // ---- The front and back rows, plus piercing out through them.
+                //
+                // > CORRECTED - this said "the rows are a pair the game never separates"
+                // > and gated all three pools on ONE control. That was wrong, and it was
+                // > never measured; it was a rationalisation of there being one checkbox.
+                // > FRONT and FRONTBACK are FULLY DISJOINT. Censused live 2026-08-10 over
+                // > all 46 pool-carrying grid tiles:
+                // >
+                // >     FRONT - Tier 1      2 assignments   Tile 1, Tile 5      both rank 1
+                // >     FRONTBACK - RARE    7 assignments   Tiles 41-46         rank 9/10
+                // >
+                // > No tile names both, and neither assembler loads the other's exclusive
+                // > feed (read off both FSMs live: FRONT takes Array 1 from itself,
+                // > FRONTBACK from itself, and they share only `FRONT - Tier 1 G`,
+                // > `FRONT - EMPTY` and `FRONTBACK G - RARE`, none of which this tool
+                // > writes into). So a room can sit on the back row and not the front, or
+                // > the reverse, and being in both is one entry per tile rather than two.
+                // ALL THREE UNDER ONE CONTROL, and it is the PIERCE that forces it.
+                //
+                // The rows would separate cleanly. `SOUTH PIERCE` does not: it is the
+                // exclusive feed for an assembler PAIR that serves both boundaries. Read
+                // off both FSMs live 2026-08-10 -
+                //
+                //     NORTH PIERCE -> {SOUTH PIERCE, NORTH PIERCE G, NORTH PIERCE, NORTH PIERCE G}
+                //     SOUTH PIERCE -> {SOUTH PIERCE, SOUTH PIERCE,   NORTH PIERCE, NORTH PIERCE G}
+                //
+                // - both membership lists appear in BOTH sets, so neither addresses one
+                // direction alone. That is the exact opposite of FRONT/FRONTBACK, where
+                // neither assembler reads the other's feed.
+                //
+                // And it is not a technicality: the pierce tiles are at rank 2 (7, 9, via
+                // `Edge Pierce S`) and rank 8 (37, 38, 39, via `Edge Pierce N`), which is
+                // near the FRONT and near the BACK. A front-only room would still be
+                // offered at the back through this pool. Splitting the control would have
+                // promised a confinement it could not deliver, so the single control
+                // stands and the Room Pools checklist is where a room is genuinely
+                // confined.
                 if (p.AllowNorthSouth)
                 {
                     pools.Add("FRONT - Tier 1");

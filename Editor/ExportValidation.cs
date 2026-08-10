@@ -368,7 +368,7 @@ namespace BluePrince.RoomTools.Editor
             if (bare.Count == 0) return;
 
             r.Warn($"{bare.Count} renderer(s) have no material and will ship with the " +
-                   $"fallback '{room.FallbackMaterial}': {string.Join(", ", bare.ToArray())}. " +
+                   $"fallback '{BpRoom.FallbackMaterial}': {string.Join(", ", bare.ToArray())}. " +
                    "They are also INVISIBLE in the editor - Unity draws nothing for an empty " +
                    "material slot - so a room can look emptier here than it is. The fallback " +
                    "is a game atlas chosen to look obviously wrong on unauthored UVs, which is " +

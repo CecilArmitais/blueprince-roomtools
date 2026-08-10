@@ -423,7 +423,11 @@ namespace BluePrince.RoomTools.Editor
             //
             // The name is the id because that is what the prefab is saved as.
             Str(sb, "shell", room.Id);
-            Str(sb, "shellMaterial", room.FallbackMaterial);
+            // STILL EMITTED, though it is no longer authorable. The API defaults to this
+            // exact string when the key is absent, so omitting it would behave the same -
+            // but writing it keeps the manifest a complete statement of what the room
+            // asked for, rather than one that depends on the API's default not drifting.
+            Str(sb, "shellMaterial", BpRoom.FallbackMaterial);
 
             // NO FLOOR BLOCK. The API stopped synthesising floors; the room's own
             // colliders are the floor, and ExportValidation refuses a room the
@@ -434,7 +438,7 @@ namespace BluePrince.RoomTools.Editor
             // own rooms disagree with themselves on this in 9 cases - deriving
             // makes that class of inconsistency unrepresentable.
             sb.AppendLine("  \"room\": {");
-            sb.AppendLine($"    \"roomType\": {Quote(room.RoomType)},");
+            sb.AppendLine($"    \"roomType\": {Quote(BpRoom.RoomType)},");
             sb.AppendLine($"    \"wallNorth\": {Quote(WallFor(doors, "N"))},");
             sb.AppendLine($"    \"wallSouth\": {Quote(WallFor(doors, "S"))},");
             sb.AppendLine($"    \"wallEast\": {Quote(WallFor(doors, "E"))},");

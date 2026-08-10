@@ -21,14 +21,67 @@ namespace BluePrince.RoomTools.Editor
     [CustomEditor(typeof(BpRoom))]
     public sealed class BpRoomEditor : UnityEditor.Editor
     {
-        // The advanced block is a RANGE in declaration order, not a lookup: BpRoom keeps
-        // these six contiguous precisely so this stays two field names instead of six.
-        // If a field is inserted between them it joins Advanced, which is the intended
-        // default for anything in that part of the component.
-        private const string AdvancedFirst = "RotatorTarget";
-        private const string AdvancedLast  = "FallbackMaterial";
+        /// <summary>
+        /// A run of consecutive fields drawn under one collapsible heading.
+        ///
+        /// RANGES IN DECLARATION ORDER, not lookups: BpRoom keeps each run contiguous
+        /// precisely so this stays two field names instead of N. A field inserted between
+        /// them joins the group, which is the intended default for anything in that part
+        /// of the component.
+        /// </summary>
+        private sealed class Group
+        {
+            public string First, Last, Title, Help, Key;
+            public bool OpenByDefault;
+        }
 
-        private const string FoldoutKey = "BpRoomTools.Inspector.Advanced";
+        private static readonly Group[] Groups =
+        {
+            // Art comes first in the component and starts OPEN: it is something an author
+            // sets early and looks at often, so it folds away for tidiness rather than
+            // because it is dangerous.
+            new Group {
+                First = "CardNorth", Last = "CardWest", Title = "Map Tiles",
+                Key = "BpRoomTools.Inspector.MapTiles", OpenByDefault = true,
+                Help = "The various map tiles for the map and room directory. When at 0, " +
+                       "the names of the doors in the room should match the doors on the " +
+                       "image. Rotation for the room is calculated clockwise.",
+            },
+            // Advanced starts CLOSED - these are what Create Room already decided.
+            new Group {
+                First = "RotatorTarget", Last = "IsDeadEnd", Title = "Advanced",
+                Key = "BpRoomTools.Inspector.Advanced", OpenByDefault = false,
+                Help = "Create Room sets these together when the room is made. Changing " +
+                       "one on its own can leave the room offered where its doors cannot " +
+                       "connect, or never offered at all - and the game says nothing " +
+                       "either way.",
+            },
+        };
+
+        /// <summary>
+        /// Inspector labels that differ from the field name.
+        ///
+        /// The FIELDS are not renamed to match, and must not be: Unity matches serialised
+        /// data by name, so a rename blanks that value on every room already authored.
+        /// Relabelling here is free.
+        ///
+        /// The degrees are the room's rotation, not a compass reading dressed up - a door
+        /// label beginning N sets the rotator's `PLAN4 - ROTATION AMOUNT` to 0, E to 90,
+        /// S to 180, W to 270. BpRoom declares the four in that order so these read 0, 90,
+        /// 180, 270 down the inspector.
+        /// </summary>
+        private static string LabelFor(string path)
+        {
+            switch (path)
+            {
+                case "CardNorth": return "0° Map Tile";
+                case "CardEast":  return "90° Map Tile";
+                case "CardSouth": return "180° Map Tile";
+                case "CardWest":  return "270° Map Tile";
+                case "RoomCount": return "Duplicate Copy Count";
+            }
+            return null;
+        }
 
         public override void OnInspectorGUI()
         {
@@ -43,29 +96,27 @@ namespace BluePrince.RoomTools.Editor
                 props.Add(it.Copy());
             }
 
-            var first = props.FindIndex(p => p.propertyPath == AdvancedFirst);
-            var last  = props.FindIndex(p => p.propertyPath == AdvancedLast);
-
             for (var i = 0; i < props.Count; i++)
             {
-                // The foldout replaces the whole advanced run, drawn at its first member.
-                if (i == first && first >= 0 && last >= first)
+                // A foldout replaces a whole run, drawn at its first member. A group whose
+                // endpoints are missing or crossed is SKIPPED rather than guessed at, so a
+                // renamed field costs its heading and nothing else - every property still
+                // gets drawn exactly once.
+                var g = GroupStartingAt(props, i);
+                if (g != null)
                 {
+                    var last = props.FindIndex(p => p.propertyPath == g.Last);
                     EditorGUILayout.Space();
-                    var open = SessionState.GetBool(FoldoutKey, false);
-                    var now = EditorGUILayout.Foldout(open, "Advanced", true, EditorStyles.foldoutHeader);
-                    if (now != open) SessionState.SetBool(FoldoutKey, now);
+
+                    var open = SessionState.GetBool(g.Key, g.OpenByDefault);
+                    var now = EditorGUILayout.Foldout(open, g.Title, true, EditorStyles.foldoutHeader);
+                    if (now != open) SessionState.SetBool(g.Key, now);
 
                     if (now)
                     {
-                        EditorGUILayout.HelpBox(
-                            "Create Room sets these together when the room is made. Changing " +
-                            "one on its own can leave the room offered where its doors cannot " +
-                            "connect, or never offered at all - and the game says nothing " +
-                            "either way.",
-                            MessageType.None);
+                        EditorGUILayout.HelpBox(g.Help, MessageType.None);
                         EditorGUI.indentLevel++;
-                        for (var j = first; j <= last; j++) DrawOne(props[j]);
+                        for (var j = i; j <= last; j++) DrawOne(props[j]);
                         EditorGUI.indentLevel--;
                     }
                     i = last;
@@ -87,6 +138,19 @@ namespace BluePrince.RoomTools.Editor
             }
         }
 
+        /// <summary>The group whose run STARTS at <paramref name="i"/>, or null. Both
+        /// endpoints must resolve and be in order, or the group is ignored.</summary>
+        private static Group GroupStartingAt(List<SerializedProperty> props, int i)
+        {
+            foreach (var g in Groups)
+            {
+                if (props[i].propertyPath != g.First) continue;
+                var last = props.FindIndex(p => p.propertyPath == g.Last);
+                if (last >= i) return g;
+            }
+            return null;
+        }
+
         private void DrawOne(SerializedProperty p)
         {
             if (p.propertyPath == "m_Script")
@@ -95,7 +159,13 @@ namespace BluePrince.RoomTools.Editor
                 return;
             }
             if (p.propertyPath == "Pools") { DrawPools(p); return; }
-            EditorGUILayout.PropertyField(p, true);
+
+            var label = LabelFor(p.propertyPath);
+            if (label == null) { EditorGUILayout.PropertyField(p, true); return; }
+
+            // p.tooltip carries whatever [Tooltip] the field declares, so relabelling
+            // never costs the field its description.
+            EditorGUILayout.PropertyField(p, new GUIContent(label, p.tooltip), true);
         }
 
         // ------------------------------------------------------------------
@@ -138,10 +208,11 @@ namespace BluePrince.RoomTools.Editor
             }
 
             EditorGUILayout.LabelField(
-                new GUIContent("Where It Can Appear",
-                    "Every place this room can be drawn from. At least one is required, or " +
-                    "the room is registered and never offered."),
+                new GUIContent("Room Pools", pools.tooltip),
                 EditorStyles.boldLabel);
+            EditorGUILayout.HelpBox(
+                "The various positions and orientations in which this room can be drafted.",
+                MessageType.None);
 
             var changed = false;
             for (var i = 0; i < KnownPools.Length; i++)

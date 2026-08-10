@@ -144,10 +144,18 @@ namespace BluePrince.RoomTools.Editor
 
                 using (new EditorGUI.DisabledScope(fourWay))
                 {
+                    // ONE CONTROL, and the tooltip no longer claims the game cannot
+                    // separate the rows - it can. What it cannot separate is the PIERCE
+                    // that rides along with them: `SOUTH PIERCE` serves both boundaries
+                    // and sits at rank 2 and rank 8, so ticking only one row here would
+                    // still offer the room at the other end. See RoomPools.For.
                     _profile.AllowNorthSouth = EditorGUILayout.Toggle(
                         new GUIContent("Front and Back Rows",
-                            "This room can appear in the front and back row. The game treats " +
-                            "these as a pair, so they cannot be separated."),
+                            "This room can appear in the front row, the back row, and " +
+                            "piercing out through the north or south wall.\n\n" +
+                            "The two rows can be separated afterwards on the room's Room " +
+                            "Pools list. The piercing cannot - the game offers it in both " +
+                            "directions from a single list."),
                         _profile.AllowNorthSouth);
                     _profile.AllowEast = EditorGUILayout.Toggle(
                         new GUIContent("East Wing",

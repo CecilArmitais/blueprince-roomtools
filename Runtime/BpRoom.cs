@@ -13,6 +13,13 @@ namespace BluePrince.RoomTools
     /// then what they see on the card, then the two draft numbers, then the settings a room
     /// is born with and rarely revisits, then PlayMaker.
     ///
+    /// FIELD NAMES DO NOT FOLLOW LABELS. Several fields are labelled something else in the
+    /// inspector - CardNorth is "0 Map Tile", RoomCount is "Duplicate Copy Count" - and the
+    /// names stay put deliberately: Unity matches serialised data BY NAME, so renaming a
+    /// field silently resets it to its default on every room already authored. Relabelling
+    /// is free, renaming is not. Same reason `BaseRarity` kept its name through the change
+    /// from int to enum.
+    ///
     /// It used to be ORDERED BY RISK - the fields whose mistakes fail silently came first,
     /// grouped and annotated so they were hard to get wrong by accident. That is retired.
     /// It predates `Create Room`, which now sets the rotator and the pools together and
@@ -24,41 +31,60 @@ namespace BluePrince.RoomTools
     [DisallowMultipleComponent]
     public sealed class BpRoom : MonoBehaviour
     {
+        // WHY ONE NAME FIELD. The engine object's name (uppercased), the engine's
+        // ROOM NAME variable and the room directory all come from this. The game keeps
+        // the name in four places and maintains an invariant between two of them that
+        // nothing enforces, so every one of those used to be a field here: four chances
+        // to write four different names, each pair failing silently. One field makes
+        // them agree by construction.
         [Header("Identity")]
-        [Tooltip("The room's name - what the player sees.\n\n" +
-                 "The engine object's name (uppercased), the engine's ROOM NAME " +
-                 "variable and the room directory all come from this. The game keeps " +
-                 "that name in four places and maintains an invariant between two " +
-                 "of them that nothing enforces, so every one of those used to be " +
-                 "a field here: four chances to write four different names, each " +
-                 "pair failing silently. One field makes them agree by " +
-                 "construction.")]
+        [Tooltip("The Room's name. This is used both internally for the Room's engine " +
+                 "and for player-facing display.")]
         public string Name = "My Room";
 
-        [Tooltip("Stable id for this room. Never shown to the player.\n\n" +
-                 "It is also the synthesised prefab's object name, which must not " +
-                 "collide with anything in the scene - PlayMaker resolves by name " +
-                 "and takes an arbitrary first match. Treat it like a package " +
-                 "name: lowercase, no spaces, distinctive enough that another " +
-                 "mod will not pick the same one.\n\n" +
-                 "Separate from the name on purpose: this is the key mods and the " +
-                 "loader use, so renaming the room must not change it.")]
+        // WHY IT IS SEPARATE FROM THE NAME. This is the key mods and the loader use, so
+        // renaming the room must not change it. It is also the synthesised prefab's
+        // object name, which must not collide with anything in the scene - PlayMaker
+        // resolves by name and takes an arbitrary first match.
+        [Tooltip("The internal ID used for the modloader and internal file reference. " +
+                 "Pick a name that will not overlap with any other mod, as conflicts " +
+                 "will cause the wrong room to load.")]
         public string Id = "my_room";
 
+        // Headline exists separately from Name only because the directory accepts rich
+        // text, so a room can style its title without that styling leaking into the
+        // engine object's name.
         [Header("Room Directory")]
-        [Tooltip("Optional. Leave EMPTY and the entry shows the room's Name. It " +
-                 "exists separately only because the directory accepts rich text, so " +
-                 "a room can style its title without that styling leaking into " +
-                 "the engine object's name.")]
+        [Tooltip("The name displayed in the Room Directory. If left empty, it will " +
+                 "default to the Room's Name. This field accepts rich text formatting.")]
         public string Headline = "";
 
+        [Tooltip("The Room's description in the Room Directory. This field accepts " +
+                 "rich text formatting.")]
         [TextArea(2, 4)] public string Description = "";
 
-        [Tooltip("The keywords printed under the room, separated by commas - " +
-                 "for example 'Blueprint, Dead End'.\n\n" +
-                 "Just type the words. Colour is added automatically when the room " +
-                 "is exported, so there is no markup to write or maintain here. If " +
-                 "you do write your own colour tags they are kept as-is.\n\n" +
+        // RICH TEXT HERE IS DIFFERENT FROM Headline AND Description, which are yours to
+        // style freely. This line is also READ BY GAMEPLAY, and the exporter writes into
+        // it, so markup has two consequences worth stating on the field itself:
+        //
+        //   1. Every reader is `StringContains`/`StringCompare` on the raw line, never a
+        //      parser. Measured live: `my_room`'s hand-typed `<color=#E78F52>Hallway
+        //      </color>` reached PLAN MANAGEMENT's `Room Type` verbatim and still
+        //      matched. So a tag AROUND a keyword is harmless - but one INSIDE it splits
+        //      the letters and the keyword stops counting.
+        //   2. `RoomTypeLine.Colourise` passes the whole line through untouched once it
+        //      sees a `<color=`, which drops the leading pad as well as the colours. That
+        //      pad is what keeps the behaviour icon off the text - its absence is the
+        //      overlapping 'Mechanical' icon we already shipped once.
+        [Tooltip("The keywords printed under the room in the Room Directory, separated " +
+                 "by commas - for example 'Blueprint, Dead End'.\n\n" +
+                 "Just type the words. Colour AND the spacing that keeps the behaviour " +
+                 "icon off the text are added for you at export.\n\n" +
+                 "Rich text works, but writing a <color=...> tag yourself turns that " +
+                 "automatic pass off for the whole line, and you then own both the " +
+                 "colours and that spacing. Markup must also stay OUTSIDE a keyword: the " +
+                 "game matches these as plain text, so '<b>Blue</b>print' is not " +
+                 "'Blueprint' and stops counting as one.\n\n" +
                  "Keep this in step with the room's pools: a room in the hallway " +
                  "list that does not say 'Hallway' will not be counted as one.")]
         public string TypeText = "";
@@ -80,74 +106,130 @@ namespace BluePrince.RoomTools
         // outside a handheld build is unverified, and a field for an unproven feature is
         // how dead settings accumulate. Each facing's art is used for both slots.
 
-        [Tooltip("Art for this room when it is drafted facing north. Used on the room's " +
-                 "directory entry and on the map tile. Left empty, both render blank.")]
+        // DECLARED IN ROTATION ORDER - N, E, S, W - because that is 0/90/180/270, which
+        // is how BpRoomEditor labels them. The FIELD NAMES stay compass words: Unity
+        // matches serialised data by name, so renaming them would blank the art on every
+        // room already authored, while reordering costs nothing.
+        //
+        // The degrees are not a convention we chose. Measured off the rotators' own
+        // `Direction Sort` tables (live, 2026-08-09): a door label beginning N routes to
+        // the branch setting `PLAN4 - ROTATION AMOUNT` = 0 and the N map texture, E to
+        // 90, S to 180, W to 270. Same table on all six rotators.
         public Texture2D CardNorth;
-        [Tooltip("Art for a south-facing draft. Left empty, it renders blank.")]
-        public Texture2D CardSouth;
-        [Tooltip("Art for an east-facing draft. Left empty, it renders blank.")]
         public Texture2D CardEast;
-        [Tooltip("Art for a west-facing draft. Left empty, it renders blank.")]
+        public Texture2D CardSouth;
         public Texture2D CardWest;
 
+        // THIS IS THE ONLY RARITY SETTING. The engine's separate RARITY string is the
+        // room's CURRENT rarity, which the game shifts at runtime, and the exporter
+        // derives it from this so the card can never display a tier the room does not
+        // actually draw from. Rarity is a DRAW WEIGHT: it never adds the room to a pool
+        // or removes it from one.
         [Header("Drafting")]
-        [Tooltip("How often this room surfaces once a pool has been chosen. It never adds " +
-                 "or removes the room from a pool.\n\n" +
-                 "Lower is drawn far more often - at rank 1 on the first week a " +
-                 "Commonplace room is roughly 9,950x more likely than a Rare one, though " +
-                 "the bands flatten out by the third week.\n\n" +
-                 "This is the ONLY rarity setting. The engine's separate RARITY string is " +
-                 "the room's CURRENT rarity, which the game shifts at runtime, and the " +
-                 "exporter derives it from this so the card can never display a tier the " +
-                 "room does not actually draw from.")]
+        [Tooltip("The rarity of the room, before any modifications from Conservatory or " +
+                 "other things. This is weighted to be far more impactful in early days.")]
         public RoomRarity BaseRarity = RoomRarity.Commonplace;
 
         [Tooltip("How many gems the room costs to draft. 0 is free.")]
         public int GemCost;
 
         // ------------------------------------------------------------------------
-        // ADVANCED. Everything from here to the PlayMaker block is drawn inside a
-        // collapsed foldout by BpRoomEditor, and the six fields are CONTIGUOUS so that
-        // grouping is a range rather than a lookup. Adding a field here puts it in
-        // Advanced; adding one above does not.
+        // ADVANCED. RotatorTarget through IsDeadEnd is drawn inside a collapsed foldout
+        // by BpRoomEditor, and those four fields are CONTIGUOUS so that grouping is a
+        // range rather than a lookup. Adding a field here puts it in Advanced; adding one
+        // above does not. (The two consts that follow IsDeadEnd are not serialised, so
+        // they are invisible to that range and to the inspector alike.)
         //
         // These are what `Create Room` decides for you. Changing one by hand can produce
         // a room that is offered where its doors cannot connect, or one that is never
         // offered at all - and neither says anything at runtime.
         // ------------------------------------------------------------------------
 
-        [Tooltip("The room's shape, as the rotator its engine points at. A wrong value " +
-                 "SOFTLOCKS the game when a draft is opened while standing here.\n\n" +
-                 "Rotator, walls and doors are one decision - Create Room sets all three " +
-                 "together, and changing this alone will disagree with the doors you " +
-                 "actually built:\n" +
-                 "  Dead End   walls C/D/C/C   no doors\n" +
-                 "  Straight   walls D/D/C/C   N,S\n" +
-                 "  Corner     walls C/D/C/D   S,W\n" +
-                 "  T          walls C/D/D/D   S,E,W\n" +
-                 "  FourWay    walls D/D/D/D   N,S,E,W")]
+        // WHAT MAKES A WRONG VALUE DANGEROUS. Rotator, walls and doors are one decision -
+        // Create Room sets all three together, and changing this alone will disagree with
+        // the doors actually built:
+        //
+        //   Dead End   walls C/D/C/C   no doors
+        //   Straight   walls D/D/C/C   N,S
+        //   Corner     walls C/D/C/D   S,W
+        //   T          walls C/D/D/D   S,E,W
+        //   FourWay    walls D/D/D/D   N,S,E,W
+        //
+        // THE TWO EXAMPLES IN THE TOOLTIP ARE MEASURED, live 2026-08-10, against the
+        // authored prefill of the eighteen placement lists. Both rooms sit in exactly two
+        // of them, a matched advance/retreat pair on opposite wings, where an ordinary
+        // room like CLOSET is in nine:
+        //
+        //   PATIO         T rotator       N Creep West Wing -> WW,  S Creep East Wing -> WE
+        //   BOILER ROOM   Corner rotator  N Creep East Wing -> NN,  S Creep West Wing -> NS
+        //
+        // In each pair the two labels share the FIRST letter - the image the draft card is
+        // drawn from, so the card always shows the room the same way up - while the SECOND
+        // letter is the map image and the rotation, and there the pair MIRRORS:
+        //
+        //   PATIO on the west wing -> W map, 270    on the east wing -> E map,  90
+        //
+        // which is "the open side faces outwards" exactly. Both wings, opposite quarter-
+        // turns, same relative direction. An earlier draft of this tooltip said "facing
+        // west", reading the locked DRAFT letter and missing that the map letter is what
+        // turns the room.
+        //
+        // The wings were confirmed positionally rather than by name, since `EASTTWING` is
+        // misspelled and could have been a typo: the west lists sit on tiles 1/6/.../41 and
+        // the east ones on 5/10/.../45, two distinct columns of a five-wide board.
+        [Tooltip("The room's expected shape. Modifying this can leave the player staring " +
+                 "at a wall instead of a doorway after draft. The only reason to modify " +
+                 "this is either if you added additional doors, or if you want an " +
+                 "unexpected draft pattern.\n\n" +
+                 "For base game examples of unusual draft patterns: the Patio uses a T " +
+                 "rotator despite having only two doors but can only be drafted along " +
+                 "the East and West Wings from specific directions, functionally locking " +
+                 "the open side into facing outwards; the Boiler Room uses a Corner " +
+                 "rotator with only valid placements that ensure that players do not " +
+                 "enter from the power-locked door.")]
         public RoomRotator RotatorTarget = RoomRotator.DeadEnd;
 
-        [Tooltip("Where in the house this room can be drawn from. At least one is " +
-                 "required or it is never offered.\n\n" +
-                 "Pools also constrain SHAPE - nothing outside the middle of the house " +
-                 "carries a four-way room.")]
+        // Pools also constrain SHAPE - nothing outside the middle of the house carries a
+        // four-way room. Presented as a checklist by BpRoomEditor; the strings are the
+        // game's own pool names, misspellings included.
+        [Tooltip("The various positions and orientations in which this room can be " +
+                 "drafted. At least one is required, or it is never offered.")]
         public string[] Pools = { "CENTER - Tier 1" };
 
-        [Tooltip("How many COPIES of this room go into each pool it joins. A " +
-                 "pool is a list, so this is literally a count of entries.\n\n" +
-                 "Ship at 1. Higher multiplies draw odds - a testing aid only, " +
-                 "and it will contaminate any measurement you take of the pools.")]
+        // A pool is a list, so this is literally a count of entries in it. Higher
+        // multiplies draw odds - useful as a testing aid, and it will contaminate any
+        // measurement taken of the pools while it is above 1.
+        [Tooltip("How many total copies of this room are able to be drafted in a single " +
+                 "day. All existing rooms use 1.")]
         [Min(1)]
         public int RoomCount = 1;
 
-        [Tooltip("Whether the game treats this as a dead end for the DEADEND pool and the " +
-                 "type line. Normally implied by the rotator; Create Room sets it.")]
+        // Normally implied by the rotator, and Create Room sets it from the shape - but
+        // only as a default. `Dead End` follows the rotator on 37 of 43 stock rooms and
+        // the other six are real: CHAMBER OF MIRRORS and SECRET PASSAGE carry the token
+        // without a dead-end rotator, while ROOM 8, ROOM 46, THRONE ROOM and TUNNEL are
+        // dead ends that omit it.
+        [Tooltip("Whether the game adds this to the Dead End list and gives it the Dead " +
+                 "End type line in the Room Directory. This normally aligns with the " +
+                 "rotator, except in rare situations where a room is treated as a 'dead " +
+                 "end' by the rotator but has additional doors, such as the Hall of " +
+                 "Mirrors.")]
         public bool IsDeadEnd;
 
-        [Tooltip("Room type. Generic covers 147 of the game's 158 rooms; the rest " +
-                 "are special cases like Entrance and Garage.")]
-        public string RoomType = "Generic";
+        // ROOM TYPE IS NOT AUTHORABLE, and it is a const rather than a hidden field so a
+        // scene saved when it WAS editable cannot carry a stale value - the same reasoning
+        // as GridFootprint below.
+        //
+        // Generic covers 147 of the game's 158 rooms. The other eleven are special cases
+        // (Entrance, Garage, Border_buster and so on) and we have not established what any
+        // of them actually changes - `Border_buster` is the only one whose effect is even
+        // guessed at, and that guess came from disproving a different theory about
+        // RoomSize. Offering a dropdown of values whose consequences we cannot describe is
+        // how dead settings accumulate.
+        //
+        // The exporter still WRITES this, so the manifest is unchanged and the API keeps
+        // receiving an explicit value. See ROADMAP.md, "What RoomType selects".
+        public const string RoomType = "Generic";
 
         // WALLS ARE ALWAYS DERIVED from the door markers - a side with a door is a
         // Door, everything else is Closed. The game's own rooms disagree with
@@ -163,11 +245,23 @@ namespace BluePrince.RoomTools
         // Wall. That needs window support first, which is its own research task -
         // see ROADMAP.md, "Wall configuration should be four dropdowns".
 
-        [Tooltip("Fallback material for anything that has none. The default is a " +
-                 "GAME material and an ATLAS - on meshes whose UVs were not made " +
-                 "for it, it looks like a jumble of symbols. That is deliberate: " +
-                 "obviously wrong beats quietly untextured.")]
-        public string FallbackMaterial = "Bequest__MasterMaterial";
+        // THE FALLBACK MATERIAL IS NOT AUTHORABLE EITHER, and for the same reason as
+        // RoomType: a const, so no scene can carry a stale value from when it was a field.
+        //
+        // The SAFETY NET IS UNTOUCHED - only the choice of material went away. The API
+        // paints any renderer whose slot 0 is empty, and defaults to exactly this string
+        // when the manifest omits it, so behaviour is identical for every room that never
+        // changed the default. Export-time validation is the stronger of the two nets and
+        // does not depend on this at all: it walks EVERY material slot, where the runtime
+        // fallback only inspects slot 0.
+        //
+        // Removed because it is complexity on an already complex component with no
+        // demonstrated use. A room that wants a different look assigns materials to its
+        // meshes; the fallback exists to make an UNASSIGNED mesh obviously wrong, which is
+        // a job with one right answer. The default is a game material and an ATLAS, so on
+        // meshes whose UVs were not made for it, it looks like a jumble of symbols - that
+        // is the point.
+        public const string FallbackMaterial = "Bequest__MasterMaterial";
 
         [Header("PlayMaker")]
         [Tooltip("PlayMaker FSMs to install on this room at load.\n\n" +
