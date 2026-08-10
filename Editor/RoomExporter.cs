@@ -119,15 +119,15 @@ namespace BluePrince.RoomTools.Editor
                 // This did not surface earlier only because the example room
                 // assigns none of these fields.
                 var markerAssets = new List<string>();
-                CollectAsset(markerAssets, cloneRoom.Icon);
+                // The eight facings. Named in the manifest but not REFERENCED by any
+                // object in the prefab, so without this they fall outside its
+                // dependency closure and never ship - and the room would name art the
+                // bundle does not contain, resolving to the fallback with no error.
+                CollectAsset(markerAssets, cloneRoom.CardNorth);
+                CollectAsset(markerAssets, cloneRoom.CardSouth);
+                CollectAsset(markerAssets, cloneRoom.CardEast);
+                CollectAsset(markerAssets, cloneRoom.CardWest);
 
-                // The per-orientation card variants. Nothing references them - the
-                // API finds them by name at load time - so without this they are
-                // outside the prefab's dependency closure and never ship, and the
-                // room would silently fall back to one icon for all four facings.
-                if (cloneRoom.ExtraIcons != null)
-                    foreach (var extra in cloneRoom.ExtraIcons)
-                        CollectAsset(markerAssets, extra);
 
                 // PlayMaker documents. Same reasoning as the icons: nothing in the
                 // prefab references them - the API looks them up by name at load -
@@ -369,7 +369,9 @@ namespace BluePrince.RoomTools.Editor
         {
             var sb = new StringBuilder();
             sb.AppendLine("{");
-            sb.AppendLine("  \"schemaVersion\": 2,");
+            // 3 adds the eight per-facing texture fields and nothing else. The API
+            // accepts 2-3, so bundles already shipped keep loading unchanged.
+            sb.AppendLine("  \"schemaVersion\": 3,");
 
             // TWO names. engineName, prefabName, roomName and rarity were all
             // author-facing in schema 1 and are all derived now, so they are not
@@ -389,7 +391,16 @@ namespace BluePrince.RoomTools.Editor
             // A line that already carries markup is passed through untouched, so rooms
             // authored before this moved still export byte-identically.
             StrIf(sb, "typeText", RoomTypeLine.Colourise(room.TypeText));
-            StrIf(sb, "icon", AssetName(room.Icon));
+
+            // THE FOUR FACINGS, schema 3.
+            StrIf(sb, "cardNorth", AssetName(room.CardNorth));
+            StrIf(sb, "cardSouth", AssetName(room.CardSouth));
+            StrIf(sb, "cardEast",  AssetName(room.CardEast));
+            StrIf(sb, "cardWest",  AssetName(room.CardWest));
+
+            // NOTHING IS EMITTED FOR THE HANDHELD OVERLAY. The API resolves an unnamed
+            // overlay slot to the matching facing's card, which is what we want while
+            // authoring for it is deferred - see ROADMAP.md.
 
             sb.Append("  \"pools\": [");
             for (var i = 0; i < room.Pools.Length; i++)

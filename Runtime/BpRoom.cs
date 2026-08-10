@@ -87,27 +87,34 @@ namespace BluePrince.RoomTools
                  "Keep this in step with the room's pools: a room in the hallway " +
                  "list that does not say 'Hallway' will not be counted as one.")]
         public string TypeText = "";
-        [Tooltip("Texture used as the draft card art.")]
-        public Texture2D Icon;
+        // FOUR IMAGES, one per facing. The game picks by the room's drafted orientation,
+        // so a single picture shows the same thing whichever way the room is turned.
+        //
+        // There is no separate "icon". Measured across all 172 stock engines with texture
+        // variables, RoomTemplate.Icon is one of these in 172 of 172 - always the north
+        // one - so a ninth field could only ever disagree with the art.
+        //
+        // NOR IS THERE A SECOND SET. The engine has eight texture slots, not four: each
+        // facing also has a `_textless` one, which the game puts on a `Textless overlay`
+        // child of the map tile and shows only on handheld platforms (an `isHandheld`
+        // bool set from `FurySdkCheckPlatformId`). Both layers are applied every time;
+        // on desktop the overlay is inactive, which is why the map shows this art.
+        //
+        // Authoring for it is DEFERRED - see ROADMAP.md. Whether it is reachable at all
+        // outside a handheld build is unverified, and a field for an unproven feature is
+        // how dead settings accumulate. Each facing's art is used for both slots.
 
-        // PER-ORIENTATION CARD ART.
-        //
-        // The engine carries eight card Texture variables - NORTH/SOUTH/EAST/WEST
-        // plus a _textless variant of each - and picks one by the room's drafted
-        // orientation. A single Icon therefore shows the same picture whichever way
-        // the room is turned, which is wrong for any room that is not symmetric.
-        //
-        // The API resolves the other seven BY NAME from Icon's, using the game's own
-        // convention: an Icon called 'foo-n' implies 'foo-e', 'foo-s', 'foo-w' and
-        // 'foo-<dir>-textless'. Anything missing falls back to Icon, so a room that
-        // sets only Icon behaves exactly as before.
-        //
-        // They still have to be LISTED here, because the bundle ships the prefab's
-        // dependency closure and nothing references these - name resolution at load
-        // time cannot find a texture that was never packed.
-        [Tooltip("Extra card textures to ship in the bundle: the -e/-s/-w and " +
-                 "-textless variants of Icon. Resolved by name at load time.")]
-        public Texture2D[] ExtraIcons;
+        [Tooltip("Art for this room when it is drafted facing north. Used on the draft " +
+                 "card and on the map tile. Left empty, both render blank.")]
+        public Texture2D CardNorth;
+        [Tooltip("Art for a south-facing draft. Left empty, it renders blank.")]
+        public Texture2D CardSouth;
+        [Tooltip("Art for an east-facing draft. Left empty, it renders blank.")]
+        public Texture2D CardEast;
+        [Tooltip("Art for a west-facing draft. Left empty, it renders blank.")]
+        public Texture2D CardWest;
+
+
 
         // ROOM SIZE IS NOT AUTHORABLE, and it is a property rather than a hidden
         // field so a scene saved when it WAS editable cannot carry a stale value.

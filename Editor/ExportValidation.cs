@@ -155,7 +155,10 @@ namespace BluePrince.RoomTools.Editor
             // An asset that lives outside Assets/ cannot be put in the bundle, so
             // the manifest would name something that never ships. Silent at
             // runtime: the door just uses a placeholder.
-            CheckShippable(r, room.Icon, "Icon");
+            CheckShippable(r, room.CardNorth, "North art");
+            CheckShippable(r, room.CardSouth, "South art");
+            CheckShippable(r, room.CardEast,  "East art");
+            CheckShippable(r, room.CardWest,  "West art");
 
             for (var i = 0; i < doors.Count; i++)
                 CheckDoor(r, doors[i], room);
