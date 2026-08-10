@@ -239,7 +239,7 @@ namespace BluePrince.RoomTools.Editor
                     EditorGUILayout.HelpBox(
                         "'Dead End' was added because the room has one door. Nearly every " +
                         "one-door room in the game says this, but a few do not - remove it " +
-                        "from the room's card text afterwards if you would rather it did not.",
+                        "from the room's keywords afterwards if you would rather it did not.",
                         MessageType.None);
                 }
             }
