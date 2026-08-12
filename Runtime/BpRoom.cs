@@ -64,29 +64,37 @@ namespace BluePrince.RoomTools
         [TextArea(2, 4)] public string Description = "";
 
         // RICH TEXT HERE IS DIFFERENT FROM Headline AND Description, which are yours to
-        // style freely. This line is also READ BY GAMEPLAY, and the exporter writes into
-        // it, so markup has two consequences worth stating on the field itself:
+        // style freely. This line is READ BY GAMEPLAY and WRITTEN INTO by the exporter, so
+        // markup has consequences the other two do not. The tooltip states the two an
+        // author will actually hit; these are the exact behaviours, measured 2026-08-12 by
+        // running `Colourise` over each case:
         //
-        //   1. Every reader is `StringContains`/`StringCompare` on the raw line, never a
-        //      parser. Measured live: `my_room`'s hand-typed `<color=#E78F52>Hallway
-        //      </color>` reached PLAN MANAGEMENT's `Room Type` verbatim and still
-        //      matched. So a tag AROUND a keyword is harmless - but one INSIDE it splits
-        //      the letters and the keyword stops counting.
-        //   2. `RoomTypeLine.Colourise` passes the whole line through untouched once it
-        //      sees a `<color=`, which drops the leading pad as well as the colours. That
-        //      pad is what keeps the behaviour icon off the text - its absence is the
-        //      overlapping 'Mechanical' icon we already shipped once.
-        [Tooltip("The keywords printed under the room in the Room Directory, separated " +
-                 "by commas - for example 'Blueprint, Dead End'.\n\n" +
-                 "Just type the words. Colour AND the spacing that keeps the behaviour " +
-                 "icon off the text are added for you at export.\n\n" +
-                 "Rich text works, but writing a <color=...> tag yourself turns that " +
-                 "automatic pass off for the whole line, and you then own both the " +
-                 "colours and that spacing. Markup must also stay OUTSIDE a keyword: the " +
-                 "game matches these as plain text, so '<b>Blue</b>print' is not " +
-                 "'Blueprint' and stops counting as one.\n\n" +
-                 "Keep this in step with the room's pools: a room in the hallway " +
-                 "list that does not say 'Hallway' will not be counted as one.")]
+        //   plain                    pad added, every known keyword coloured
+        //   <color=..>..</color>     auto-colour suppressed for the keywords INSIDE that
+        //                            region only - anything outside it is still coloured,
+        //                            and the icon pad is never affected either way
+        //   any other tag            no effect on either pass: both match on the token's
+        //                            VISIBLE text, and the author's tags are re-emitted
+        //                            raw, so <b>Mechanical</b> still pads and
+        //                            <b>Blueprint</b> still colours
+        //
+        // One case is left alone as too niche to design around: a tag INSIDE a keyword
+        // (`Blue<b>print`). Stripping tags means WE read it as `Blueprint` and colour it,
+        // while the game's StringContains over the raw line does not find `Blueprint` at
+        // all - so the colour is a false positive. Nobody splits a keyword; not guarded.
+        //
+        // BEHAVIOUR TOKENS: the card draws ONE icon. Tested in game with `Mechanical,
+        // Drafting, ...` - Mechanical drew, Drafting drew nothing. Create Room now offers
+        // a single behaviour for that reason; this field is free text and cannot enforce
+        // it, hence the tooltip saying so.
+        [Tooltip("The keywords printed in the Types field of the Room Directory. Colour " +
+                 "and icon support are added automatically by default.\n\n" +
+                 "Rooms with two or more behavior tags will not render their icons " +
+                 "correctly, as only the first one gets used. Rooms with too many tags " +
+                 "will often cause display errors in the room directory.\n\n" +
+                 "You can add your own <color=...> tags to choose colors yourself, but " +
+                 "doing so will disable the automatic coloring of any keywords inside " +
+                 "those tags. All other forms of rich text are supported normally.")]
         public string TypeText = "";
 
         // FOUR IMAGES, one per facing. The game picks by the room's drafted orientation,

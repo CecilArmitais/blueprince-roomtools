@@ -160,6 +160,17 @@ namespace BluePrince.RoomTools.Editor
             }
             if (p.propertyPath == "Pools") { DrawPools(p); return; }
 
+            // TypeText draws normally, then warns underneath if the line is too long for
+            // the directory. Under the field rather than at the bottom of the inspector,
+            // so it sits with the text it is about.
+            if (p.propertyPath == "TypeText")
+            {
+                EditorGUILayout.PropertyField(p, true);
+                var tooLong = RoomTypeLine.LengthWarning(p.stringValue);
+                if (tooLong != null) EditorGUILayout.HelpBox(tooLong, MessageType.Warning);
+                return;
+            }
+
             var label = LabelFor(p.propertyPath);
             if (label == null) { EditorGUILayout.PropertyField(p, true); return; }
 

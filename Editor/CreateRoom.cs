@@ -242,6 +242,12 @@ namespace BluePrince.RoomTools.Editor
                     string.IsNullOrEmpty(typeLine) ? "(empty)" : typeLine,
                     EditorStyles.textArea, GUILayout.Height(20f));
 
+                // Warned HERE as well as on the component, because this is where the
+                // tokens are chosen - the component is where an over-long line has to be
+                // shortened, but this is where it stops being created.
+                var tooLong = RoomTypeLine.LengthWarning(typeLine);
+                if (tooLong != null) EditorGUILayout.HelpBox(tooLong, MessageType.Warning);
+
                 if (deadEnd)
                 {
                     EditorGUILayout.HelpBox(
@@ -255,10 +261,16 @@ namespace BluePrince.RoomTools.Editor
             // ---- what this will produce -------------------------------------------
             var pools = RoomPools.For(_shape, _profile);
 
-            // REAL pool names, deliberately. These are the strings written to the room's
-            // Pools list and the ones the game matches on, so the preview shows exactly
-            // what will be stored. `RoomPools.Describe` translates them to plain English
-            // and is kept for the planned pool checklist on the room component.
+            // AUTHOR-FACING NAMES, matching the room component's Room Pools checklist
+            // exactly - same `Describe` for the row, same `Explain` plus the real pool
+            // name in the tooltip. Two spellings of the same list, one at creation and one
+            // on the component, was a needless thing to have to translate between.
+            //
+            // This block used to print the RAW strings, justified as "the preview shows
+            // exactly what will be stored". That reasoning does not survive the rename:
+            // what is stored is a set of PLACES, and the strings are the game's internal
+            // handle for them. They are still one hover away, and still shown in full on
+            // the component and in the exported manifest.
             EditorGUILayout.Space();
             EditorGUILayout.LabelField(
                 pools.Length == 1 ? "This room can turn up in 1 place"
@@ -277,10 +289,18 @@ namespace BluePrince.RoomTools.Editor
             }
             else
             {
-                EditorGUILayout.SelectableLabel(
-                    string.Join("\n", pools),
-                    EditorStyles.textArea,
-                    GUILayout.Height(15f * pools.Length + 8f));
+                // One row per pool rather than one text block, so each carries its own
+                // tooltip - the description, then the real pool name.
+                EditorGUI.indentLevel++;
+                for (var i = 0; i < pools.Length; i++)
+                {
+                    EditorGUILayout.LabelField(
+                        new GUIContent(
+                            RoomPools.Describe(pools[i]),
+                            RoomPools.Explain(pools[i]) + "\n\nPool name: " + pools[i]),
+                        EditorStyles.label);
+                }
+                EditorGUI.indentLevel--;
                 EditorGUILayout.HelpBox(
                     "This is a generous starting list - it covers everywhere the room could " +
                     "reasonably appear, and may include a spot or two you would rather it " +
@@ -340,29 +360,46 @@ namespace BluePrince.RoomTools.Editor
             }
         }
 
+        // "None" plus the seven, built once. A dropdown needs an explicit no-choice entry
+        // because RoomBehaviour has no zero member - and it should not gain one, or
+        // `b.ToString()` would emit "None" as a type-line token.
+        private static string[] _behaviourOptions;
+
+        private static string[] BehaviourOptions()
+        {
+            if (_behaviourOptions != null) return _behaviourOptions;
+            var vals = System.Enum.GetValues(typeof(RoomBehaviour));
+            _behaviourOptions = new string[vals.Length + 1];
+            _behaviourOptions[0] = "None";
+            for (var i = 0; i < vals.Length; i++)
+                _behaviourOptions[i + 1] = ((RoomBehaviour)vals.GetValue(i)).ToString();
+            return _behaviourOptions;
+        }
+
+        /// <summary>
+        /// ONE behaviour, chosen from a dropdown. This was seven checkboxes until a room
+        /// carrying two was tested in game 2026-08-12: only the first drew an icon, so the
+        /// second keyword was silently decorative. A control that lets an author pick a
+        /// combination the card cannot render is a control that lies.
+        /// </summary>
         private void DrawBehaviours()
         {
-            if (_profile.Behaviours == null) _profile.Behaviours = new List<RoomBehaviour>();
-
             EditorGUILayout.Space();
-            EditorGUILayout.LabelField(
-                new GUIContent("Behavior Keywords",
-                    "Additional room keywords, based on what the function of the room is."),
-                EditorStyles.miniBoldLabel);
-            EditorGUI.indentLevel++;
-            foreach (RoomBehaviour b in System.Enum.GetValues(typeof(RoomBehaviour)))
-            {
-                var on = _profile.Behaviours.Contains(b);
-                var now = EditorGUILayout.ToggleLeft(b.ToString(), on);
-                if (now == on) continue;
-                if (now) _profile.Behaviours.Add(b);
-                else _profile.Behaviours.Remove(b);
-            }
-            EditorGUI.indentLevel--;
+            var options = BehaviourOptions();
+            var current = _profile.Behaviour.HasValue
+                ? System.Array.IndexOf(options, _profile.Behaviour.Value.ToString())
+                : 0;
+            if (current < 0) current = 0;
 
-            // No warning on multiple keywords. It is true that no stock room carries two -
-            // the fact is kept on the RoomBehaviour enum for maintainers - but it is not
-            // something an author needs to be told at the point of choosing.
+            var picked = EditorGUILayout.Popup(
+                new GUIContent("Behavior Keyword",
+                    "Additional room keyword, based on what the function of the room is. " +
+                    "The game only supports one of these at a time."),
+                current, options);
+
+            if (picked <= 0) _profile.Behaviour = null;
+            else _profile.Behaviour = (RoomBehaviour)System.Enum.Parse(
+                     typeof(RoomBehaviour), options[picked]);
         }
 
         // Read off the documented stock layout, and only the parts this pipeline

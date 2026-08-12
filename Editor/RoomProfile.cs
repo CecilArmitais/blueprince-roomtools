@@ -23,10 +23,21 @@ namespace BluePrince.RoomTools.Editor
     /// Tokens that lead the type line. Uncoloured in stock data except Puzzle.
     /// These are draft BEHAVIOUR, not categories, and the curse counters ignore them.
     ///
-    /// Selectable in combination, though NO STOCK ENGINE CARRIES TWO - all 112 have either
-    /// one or none. Every read of these is `StringContains` against the raw line, so each
-    /// token is found independently and a combination behaves as the union; but it is an
-    /// extension past the shipped data, not a pattern copied from it.
+    /// EXACTLY ONE, OR NONE. All 112 stock engines carry one or none, and a room carrying
+    /// two was tested in game 2026-08-12: the line read
+    /// `Mechanical, Drafting, Green Room, Hallway` and **only Mechanical drew an icon.
+    /// Drafting drew none at all.**
+    ///
+    /// That result retires the reasoning this comment used to carry - that because every
+    /// read is `StringContains` against the raw line, each token is found independently
+    /// and a combination behaves as the union. The GAMEPLAY reads may well still behave
+    /// that way; the CARD does not, and a keyword whose icon is silently missing is not a
+    /// keyword an author should be offered.
+    ///
+    /// It also retires a prediction made here: that the leading pad would be the problem,
+    /// since `Colourise` applies one pad to the first token only and the second would go
+    /// unpadded. Padding turned out to be irrelevant - the second icon is not drawn, so
+    /// there is nothing to overlap. See `games/blue-prince/drafting-pipeline.md`.
     /// </summary>
     public enum RoomBehaviour
     {
@@ -125,7 +136,16 @@ namespace BluePrince.RoomTools.Editor
         public bool OuterRoom;
 
         public List<RoomCategory> Categories;
-        public List<RoomBehaviour> Behaviours;
+
+        /// <summary>
+        /// The room's ONE behaviour token, or null for none. Categories stay a list -
+        /// AQUARIUM carries all seven - but behaviours cannot: a second one's icon is not
+        /// drawn (measured in game 2026-08-12), so this was changed from a
+        /// `List&lt;RoomBehaviour&gt;` to make the unsupported state unrepresentable rather
+        /// than merely discouraged.
+        /// </summary>
+        public RoomBehaviour? Behaviour;
+
         public bool Addition;
 
         /// <summary>
@@ -144,7 +164,7 @@ namespace BluePrince.RoomTools.Editor
                 // Explicit: default(RoomRarity) is 0, which is not one of the four bands.
                 Rarity = RoomRarity.Commonplace,
                 Categories = new List<RoomCategory> { RoomCategory.Blueprint },
-                Behaviours = new List<RoomBehaviour>(),
+                // Behaviour stays null - most rooms carry none.
             };
         }
 
@@ -581,9 +601,9 @@ namespace BluePrince.RoomTools.Editor
         {
             var parts = new List<string>();
 
-            // Slot 1 - behaviour, in selection order.
-            if (p.Behaviours != null)
-                foreach (var b in p.Behaviours) parts.Add(b.ToString());
+            // Slot 1 - the behaviour, if there is one. At most ONE: a second token's icon
+            // is not drawn, so the form offers a single choice. See RoomBehaviour.
+            if (p.Behaviour.HasValue) parts.Add(p.Behaviour.Value.ToString());
 
             // Slot 2 - categories, sorted into the order the game prints them rather than
             // the order the author happened to tick them. NOT deduplicated: BUNK ROOM
@@ -646,6 +666,71 @@ namespace BluePrince.RoomTools.Editor
             return null;
         }
 
+        /// <summary>
+        /// How long a type line is once markup is discounted - the length that decides
+        /// whether it fits the room directory.
+        ///
+        /// TAGS ARE STRIPPED because the threshold is about what is DRAWN. A line the
+        /// exporter has already colourised carries roughly 30 characters of markup per
+        /// coloured token, so counting raw would fire on lines that render short, and a
+        /// hand-authored `&lt;color=...&gt;` line would trip it immediately.
+        ///
+        /// THE RESULT IS ALSO TRIMMED, which matters more than it looks: the exporter
+        /// prepends an icon pad of three spaces plus a size-tagged one. Without the trim,
+        /// the SAME line measures 41 on the component and 45 once exported, and the
+        /// threshold would mean two different things either side of the export. Trimmed,
+        /// a line has one length wherever it is measured.
+        /// </summary>
+        public static int VisibleLength(string line)
+        {
+            return StripTags(line).Trim().Length;
+        }
+
+        /// <summary>
+        /// Rich-text tags removed, leaving what the player actually sees.
+        ///
+        /// This is what token matching runs on, so a keyword keeps working however it is
+        /// styled - `&lt;b&gt;Blueprint&lt;/b&gt;` is `Blueprint` here. Matching used to be exact
+        /// string against the raw token, which meant any tag silently cost a keyword its
+        /// colour, and a tag on the leading token cost the room its icon spacing.
+        /// </summary>
+        public static string StripTags(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s ?? string.Empty;
+            var sb = new StringBuilder(s.Length);
+            var inTag = false;
+            for (var i = 0; i < s.Length; i++)
+            {
+                var c = s[i];
+                if (c == '<') { inTag = true; continue; }
+                if (c == '>') { inTag = false; continue; }
+                if (!inTag) sb.Append(c);
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// The longest type line that fits the directory on one row. Rooms above this are
+        /// WARNED ABOUT, never blocked - the room drafts and plays correctly, and only its
+        /// directory entry is affected.
+        ///
+        /// MEASURED, not chosen: `Mechanical, Drafting, Green Room, Hallway` is 41 visible
+        /// characters and is the line that broke in game 2026-08-12. The directory word-
+        /// wrapped it and averaged the row height, and the wrapped line overlapped both the
+        /// cost and the rarity fields. So the threshold sits just under the first length
+        /// known to fail. Nothing establishes where the true limit is - the font is
+        /// proportional, so a 41-character line of narrow glyphs may well fit - which is
+        /// why this warns rather than refuses.
+        /// </summary>
+        public const int DirectoryLengthLimit = 40;
+
+        /// <summary>Warning for a type line that may not fit the directory, or null.</summary>
+        public static string LengthWarning(string line)
+        {
+            if (VisibleLength(line) <= DirectoryLengthLimit) return null;
+            return "Rooms with too many types may not display properly in the room directory.";
+        }
+
         /// <summary>Colour for any token, or null when the token is left uncoloured.</summary>
         public static string ColourOfToken(string token)
         {
@@ -671,50 +756,172 @@ namespace BluePrince.RoomTools.Editor
         /// Wrap each known token of a plain line in the colour the game uses. Called by the
         /// exporter, so authors never handle markup.
         ///
-        /// TWO THINGS THIS DELIBERATELY DOES NOT DO.
+        /// MARKUP NO LONGER DEFEATS MATCHING. Both passes match on the token's VISIBLE
+        /// text, so `&lt;b&gt;Blueprint&lt;/b&gt;` is recognised as `Blueprint`, keeps its colour, and
+        /// comes out `&lt;color=#0093ec&gt;&lt;b&gt;Blueprint&lt;/b&gt;&lt;/color&gt;` - the author's styling
+        /// preserved and the colour added around it. The token is re-emitted RAW, so no
+        /// tag the author wrote is lost or reordered.
         ///
-        /// It does not touch a line that ALREADY contains markup - if the author wrote
-        /// `&lt;color=...&gt;` themselves, the string is passed through untouched. Rooms authored
-        /// before colour moved to the exporter hold rich text in `TypeText`, and they must
-        /// keep exporting exactly as before.
+        /// AUTHOR COLOUR IS SCOPED TO WHAT IT WRAPS. A `&lt;color=...&gt;` region suppresses the
+        /// automatic colour for the tokens INSIDE it and nothing else, tracked by nesting
+        /// depth across the whole line because a region may span commas. Two earlier
+        /// versions were blunter and both lost information: the first passed the entire
+        /// line through untouched on seeing any `&lt;color=`, which also dropped the icon pad;
+        /// the second fixed the pad but still switched colour off line-wide, so colouring
+        /// one keyword silently un-coloured every other.
         ///
-        /// It does not colour the quoted `"Dead End"` form. That is a DIFFERENT token from
+        /// THE PAD AND THE COLOUR REMAIN INDEPENDENT. Author colour never affects the pad:
+        /// one is styling the author owns, the other is spacing the game's own icon needs
+        /// in order not to overlap the text. A missing pad is the overlapping `Mechanical`
+        /// icon this project has already shipped once.
+        ///
+        /// IT DOES NOT COLOUR THE QUOTED `"Dead End"` FORM. That is a DIFFERENT token from
         /// `Dead End` - three stock rooms carry it and none of them is a dead end - so
         /// matching it here would merge two categories the game keeps apart. It exports
         /// uncoloured; hand-write the markup if a room needs it.
+        ///
+        /// NOT IDEMPOTENT, and now less so than before: stripping tags means the pad's own
+        /// `&lt;size=4&gt;` no longer hides the leading token, so a second pass over this
+        /// method's own output DOUBLE-PADS. Unreachable through the real path - the
+        /// exporter is the only caller and reads the authored line, which is plain - and
+        /// deliberately not guarded, because a guard would exist only to survive pasting
+        /// exported text back into the field.
         /// </summary>
         public static string Colourise(string plain)
         {
             if (string.IsNullOrWhiteSpace(plain)) return plain;
-            if (plain.IndexOf("<color=", System.StringComparison.OrdinalIgnoreCase) >= 0)
-                return plain;
 
-            var tokens = plain.Split(',');
+            var raws = new List<string>();
+            var bares = new List<string>();
+            var inAuthorColour = new List<bool>();
+            Tokenise(plain, raws, bares, inAuthorColour);
+
             var sb = new StringBuilder();
             var first = true;
-            for (var i = 0; i < tokens.Length; i++)
+            for (var i = 0; i < raws.Count; i++)
             {
-                var t = tokens[i].Trim();
-                if (t.Length == 0) continue;
+                var raw = raws[i].Trim();
+                if (raw.Length == 0) continue;
+                var bare = bares[i].Trim();
                 if (sb.Length > 0) sb.Append(", ");
 
-                // The pad goes on the FIRST token only, and only if that token is a
-                // behaviour with an icon. Build() puts behaviours in slot 1, so in
-                // practice this is the behaviour if there is one - but the test is the
-                // token, not the position, because a hand-typed line may start elsewhere.
-                // A stock line never carries two behaviours, so one pad is all there is.
+                // The pad goes on the FIRST token only, and only if it is a behaviour with
+                // an icon. Build() puts the behaviour in slot 1, so in practice this is it -
+                // but the test is the token, not the position, because a hand-typed line
+                // may start elsewhere.
                 if (first)
                 {
-                    var pad = PadFor(t);
+                    var pad = PadFor(bare);
                     if (pad != null) sb.Append(pad);
                     first = false;
                 }
 
-                var colour = ColourOfToken(t);
-                if (colour == null) sb.Append(t);
-                else sb.Append("<color=").Append(colour).Append('>').Append(t).Append("</color>");
+                var colour = inAuthorColour[i] ? null : ColourOfToken(bare);
+                if (colour == null) { sb.Append(raw); continue; }
+
+                // Wrap the token's VISIBLE SPAN, leaving any leading or trailing tags
+                // outside the colour. Wrapping the whole raw token instead produced
+                // overlapping tags on a keyword that carries one end of a longer wrap -
+                // `<color=..>Bedroom</b></color>` for `<b>Mechanical, .., Bedroom</b>`.
+                // TMP tolerates overlap because it keeps a separate stack per tag type,
+                // so this is well-formedness rather than a fix for a visible bug.
+                int vs, ve;
+                VisibleSpan(raw, out vs, out ve);
+                if (vs < 0) { sb.Append(raw); continue; }
+
+                sb.Append(raw, 0, vs);
+                sb.Append("<color=").Append(colour).Append('>');
+                sb.Append(raw, vs, ve - vs + 1);
+                sb.Append("</color>");
+                sb.Append(raw, ve + 1, raw.Length - ve - 1);
             }
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// First and last index of a NON-TAG character in <paramref name="s"/>, or -1/-1
+        /// when the token is nothing but markup.
+        /// </summary>
+        private static void VisibleSpan(string s, out int start, out int end)
+        {
+            start = -1;
+            end = -1;
+            var inTag = false;
+            for (var i = 0; i < s.Length; i++)
+            {
+                var c = s[i];
+                if (c == '<') { inTag = true; continue; }
+                if (c == '>') { inTag = false; continue; }
+                if (inTag) continue;
+                if (start < 0) start = i;
+                end = i;
+            }
+        }
+
+        /// <summary>
+        /// Split a type line on its commas, and for each token report the RAW text, the
+        /// VISIBLE text, and whether any of it sat inside an author `&lt;color=...&gt;`.
+        ///
+        /// Commas inside a tag do not split - a tag's attributes are not token boundaries.
+        /// Colour depth is counted rather than flagged, so nested regions close correctly,
+        /// and an unbalanced `&lt;/color&gt;` cannot drive it negative.
+        /// </summary>
+        private static void Tokenise(string line, List<string> raws, List<string> bares,
+                                     List<bool> inAuthorColour)
+        {
+            var raw = new StringBuilder();
+            var bare = new StringBuilder();
+            var depth = 0;
+            var touched = false;
+
+            for (var i = 0; i < line.Length; i++)
+            {
+                var c = line[i];
+
+                if (c == '<')
+                {
+                    var close = line.IndexOf('>', i);
+                    if (close < 0)
+                    {
+                        // Unterminated '<'. Treat the remainder as literal text rather
+                        // than swallowing it - dropping authored characters is worse than
+                        // rendering a stray bracket.
+                        raw.Append(line, i, line.Length - i);
+                        bare.Append(line, i, line.Length - i);
+                        break;
+                    }
+
+                    var tag = line.Substring(i + 1, close - i - 1);
+                    raw.Append(line, i, close - i + 1);
+                    if (tag.StartsWith("color=", System.StringComparison.OrdinalIgnoreCase))
+                        depth++;
+                    else if (tag.Trim().Equals("/color", System.StringComparison.OrdinalIgnoreCase))
+                        depth = depth > 0 ? depth - 1 : 0;
+
+                    if (depth > 0) touched = true;
+                    i = close;
+                    continue;
+                }
+
+                if (c == ',')
+                {
+                    raws.Add(raw.ToString());
+                    bares.Add(bare.ToString());
+                    inAuthorColour.Add(touched);
+                    raw.Length = 0;
+                    bare.Length = 0;
+                    touched = depth > 0;      // a region spanning this comma continues
+                    continue;
+                }
+
+                if (depth > 0) touched = true;
+                raw.Append(c);
+                bare.Append(c);
+            }
+
+            raws.Add(raw.ToString());
+            bares.Add(bare.ToString());
+            inAuthorColour.Add(touched);
         }
     }
 }
