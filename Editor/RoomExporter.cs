@@ -388,7 +388,16 @@ namespace BluePrince.RoomTools.Editor
             Num(sb, "roomCount", room.RoomCount);
             Num(sb, "gemCost", room.GemCost);
             Bool(sb, "isDeadEnd", room.IsDeadEnd);
-            StrIf(sb, "headline", room.Headline);
+            // A BLANK headline is filled in with the room's name in its category's colour,
+            // because that is what stock rooms do and an uncoloured headline is otherwise
+            // the silent wrong answer for five of the seven categories. Never overrides an
+            // authored one, and returns null for Blueprint / Blackprint / no category - so
+            // those still omit the key and fall back to the plain name, as before.
+            // See RoomTypeLine.AutoHeadline for the survey behind it.
+            StrIf(sb, "headline",
+                  string.IsNullOrWhiteSpace(room.Headline)
+                      ? RoomTypeLine.AutoHeadline(room.Name, room.TypeText)
+                      : room.Headline);
             StrIf(sb, "description", room.Description);
             // Colour is applied HERE, not on the component. The author types plain words -
             // `Blueprint, Dead End` - and the manifest gets the rich text the card wants.

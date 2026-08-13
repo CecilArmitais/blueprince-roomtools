@@ -195,7 +195,24 @@ namespace BluePrince.RoomTools.Editor
     /// </summary>
     public static class RoomPools
     {
-        public const string Standalone = "STANDALONE ARRAY";
+        /// <summary>
+        /// The outer-room pool. `OUTER ROOMS`, NOT `STANDALONE ARRAY` — the two proxies
+        /// carry identical stock contents, which is exactly why this was wrong until
+        /// 2026-08-13.
+        ///
+        /// `OuterDraftManager.InitialRoomList` is the `OUTER ROOMS` proxy, and
+        /// `InitializeOutput` copies its entries into the draft. `STANDALONE ARRAY` has two
+        /// PlayMaker readers in the whole game and neither is a draw — the Rustic Door
+        /// indexes it POSITIONALLY to find yesterday's room, and `HOVER TILE` tests
+        /// membership. A room registered there is never offered.
+        ///
+        /// This pool is also handled differently on the API side: the outer draft calls
+        /// `Awake()` on the proxy every time, which discards the live list and refills it
+        /// from the prefill, so a member has to be written to `preFillGameObjectList`.
+        /// Interior pools are the reverse and must stay on the live list. See
+        /// `games/blue-prince/drafting-pipeline.md`.
+        /// </summary>
+        public const string Standalone = "OUTER ROOMS";
 
         // THE ELEVEN ASSEMBLERS, and the one list each is reached through.
         //
@@ -476,17 +493,44 @@ namespace BluePrince.RoomTools.Editor
                 }
             }
 
-            // ---- Outer rooms draft through a separate path with a single flat deck.
+            // ---- Outer rooms draft through the Rustic Door, which points all four picker
+            // slots at STANDALONE ARRAY. Not a separate PICKER - measured live, the same
+            // The Puller stage fills all four cost decks from it - just a flat feed.
             if (p.OuterRoom && CanBeOuter(shape, p.GemCost)) pools.Add(Standalone);
 
             return pools.ToArray();
         }
 
         /// <summary>
-        /// All eight stock outer rooms are dead ends, and the outer draft has no gem deck
-        /// at all: the Rustic Door points MASTER PICKER's `Array 1 G` and `Array 2 G` at
-        /// the same free `STANDALONE ARRAY`, and `STANDALONE G` holds four null entries
-        /// that nothing assigns or reads. A priced outer room is unsatisfiable.
+        /// Dead end, and no gem cost. Both gates, for reasons that are unrelated to each
+        /// other.
+        ///
+        /// SHAPE: all eight stock outer rooms are dead ends.
+        ///
+        /// GEM COST: a priced outer room CRASHES THE GAME when it lands in draft slot 1.
+        /// Reproduced in play, then traced - slot 1 is under-implemented in two independent
+        /// ways and nothing constrains which slot a pool member lands in:
+        ///
+        ///   - `DRAFT PLAN 1`'s FSM has 7 states against 42 on plans 2 and 3, and no gem
+        ///     handling anywhere in them. Plan 2 has a `2 Gem Pay` state; plan 1 has no
+        ///     counterpart.
+        ///   - `Gem Dare Check` reads `Plan 2 Gems Total` and `Plan 3 Gems Total`. There is
+        ///     no `Plan 1 Gems Total` for it to read.
+        ///   - The interior picker has `GEM ODDS - 2ND SLOT` and `GEM ODDS - 3RD SLOT` and
+        ///     no first-slot equivalent.
+        ///
+        /// The game never trips this because its own route for putting a non-stock room in
+        /// the outer draft - the Monk blessing - is gated on `$SLOT > 2` in `SLOT 2`, so it
+        /// only ever reaches slot 3. Our pool registration has no such restriction.
+        ///
+        /// NOT the original reason, which was wrong. That said "the outer draft has no gem
+        /// deck, so a priced outer room is unsatisfiable" - inferring a cost capability
+        /// from deck wiring, the same step this project already retired for the interior.
+        /// Gem costs on outer rooms DO work; they were watched being charged in slots 2 and
+        /// 3. The gate is here because we cannot keep a room out of slot 1, not because the
+        /// game cannot price it.
+        ///
+        /// Lifting this needs slot 1 handled - see ROADMAP, "Gem support for outer rooms".
         /// </summary>
         public static bool CanBeOuter(RoomShape shape, int gemCost)
         {
@@ -500,15 +544,26 @@ namespace BluePrince.RoomTools.Editor
         // files every room into `FRONTBACK - RARE` and the `- G` wing lists regardless of
         // its band, because C# reads the band off the room rather than off the list.
 
-        /// <summary>Why the outer checkbox is off, or null when it is available.</summary>
+        /// <summary>
+        /// <summary>
+        /// Why the outer checkbox is off, or null when it is available.
+        ///
+        /// The gem message says the room would CRASH, not that it would not appear. The
+        /// wording it replaces - "the game does not support this" - reads as a missing
+        /// feature, and an author who tried it anyway would find the room drafting fine
+        /// most of the time and taking the game down on the draws that land in slot 1.
+        /// </summary>
         public static string OuterBlockedReason(RoomShape shape, int gemCost)
         {
             if (shape != RoomShape.DeadEnd && gemCost != 0)
-                return "Outer rooms have to be dead ends and do not support gem costs.";
+                return "Outer Rooms have to be dead ends, and cannot cost gems - a priced " +
+                       "outer room crashes the game when it is offered in the first draft slot.";
             if (shape != RoomShape.DeadEnd)
                 return "Outer Rooms have to be dead ends.";
             if (gemCost != 0)
-                return "Outer Rooms cannot cost gems. The game does not support this.";
+                return "Outer Rooms cannot cost gems. The cost itself works, but the first " +
+                       "draft slot has no way to charge it and the game crashes when a " +
+                       "priced room lands there. Nothing can keep a room out of that slot.";
             return null;
         }
     }
@@ -664,6 +719,84 @@ namespace BluePrince.RoomTools.Editor
             }
             // Permanent has no icon and no pad, and neither does any category token.
             return null;
+        }
+
+        /// <summary>
+        /// The directory headline for a room that did not author one, or null to leave it
+        /// unset. Colour comes from the room's own type line.
+        ///
+        /// ── THE RULE, MEASURED OVER ALL 169 STOCK ENGINES (2026-08-13) ──────
+        ///
+        /// A room's headline is coloured in its CATEGORY's colour, with two exceptions
+        /// that are exceptionless in the data:
+        ///
+        ///     Green Room   24 coloured   0 not      Blueprint    0 coloured   69 not
+        ///     Bedroom      25 coloured   0 not      Blackprint   0 coloured    4 not
+        ///     Shop          9 coloured   0 not
+        ///     Hallway      17 coloured   1 not  (FOYER)
+        ///     Red Room      9 coloured   2 not  (FUNERAL PARLOR, LOST &amp; FOUND)
+        ///
+        /// **Blueprint and Blackprint never colour a headline** - `#0093ec` and `#6A6E7B`
+        /// do not appear on one anywhere - so those rooms get no headline from here and
+        /// fall through to the plain name, which is what stock does.
+        ///
+        /// WHICH CATEGORY WINS when a room has several: the highest by
+        /// <see cref="CategoryRank"/> - the same order the type line prints them in. Three
+        /// stock rooms carry more than one category (excluding AQUARIUM, which carries all
+        /// seven and whose four variants each use a different colour by hand):
+        ///
+        ///     THE ARMORY        Shop &gt; Blackprint      -> Shop
+        ///     COURTYARD         Green Room &gt; Hallway   -> Green Room
+        ///     MAID'S CHAMBER    Red Room &gt; Bedroom     -> Red Room
+        ///
+        /// Three of three. That ordering was NOT fitted to this - it came from the
+        /// type-line survey over 110 rooms and predicted these before they were looked at -
+        /// but three rooms is still a thin basis, so a future room that contradicts it
+        /// should be taken as evidence against the rule rather than as an oddity.
+        ///
+        /// SIX STOCK ROOMS DO THEIR OWN THING and are not reproduced here: FOYER,
+        /// FUNERAL PARLOR and LOST &amp; FOUND leave a coloured category plain; SPEAKEASY,
+        /// CLOISTER OF DRAXUS and TOMB use colours outside the palette entirely
+        /// (`#71c1c6`, `#393F4B`). Headline colour is authored per room, not derived at
+        /// draw time, so an author who wants one of those simply types it - which is also
+        /// why this only fills in a BLANK field and never overrides one.
+        /// </summary>
+        public static string AutoHeadline(string roomName, string typeLine)
+        {
+            if (string.IsNullOrWhiteSpace(roomName)) return null;
+
+            var colour = HeadlineColourFor(typeLine);
+            if (colour == null) return null;          // Blueprint, Blackprint, or no category
+
+            return "<color=" + colour + ">" + roomName.Trim() + "</color>";
+        }
+
+        /// <summary>
+        /// The headline colour a type line implies, or null when it implies none.
+        /// Reads VISIBLE text, so a line the author has already styled still resolves.
+        /// </summary>
+        public static string HeadlineColourFor(string typeLine)
+        {
+            if (string.IsNullOrWhiteSpace(typeLine)) return null;
+
+            var bare = StripTags(typeLine);
+            var best = -1;
+            string bestColour = null;
+
+            foreach (RoomCategory c in System.Enum.GetValues(typeof(RoomCategory)))
+            {
+                // Blueprint and Blackprint are in the enum but never colour a headline.
+                if (c == RoomCategory.Blueprint || c == RoomCategory.Blackprint) continue;
+
+                var token = TokenOf(c);
+                if (bare.IndexOf(token, System.StringComparison.Ordinal) < 0) continue;
+
+                var rank = CategoryRank(c);
+                if (best >= 0 && rank >= best) continue;   // lower rank number wins
+                best = rank;
+                bestColour = ColourOfToken(token);
+            }
+            return bestColour;
         }
 
         /// <summary>

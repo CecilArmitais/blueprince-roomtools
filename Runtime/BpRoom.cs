@@ -56,7 +56,10 @@ namespace BluePrince.RoomTools
         // engine object's name.
         [Header("Room Directory")]
         [Tooltip("The name displayed in the Room Directory. If left empty, it will " +
-                 "default to the Room's Name. This field accepts rich text formatting.")]
+                 "default to the Room's Name, coloured to match the room's type. This " +
+                 "field accepts rich text formatting.\n\n" +
+                 "Blueprints and Blackprints are left uncoloured, matching the base game. " +
+                 "Set this yourself to choose any other colour.")]
         public string Headline = "";
 
         [Tooltip("The Room's description in the Room Directory. This field accepts " +

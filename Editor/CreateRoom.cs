@@ -187,7 +187,7 @@ namespace BluePrince.RoomTools.Editor
             {
                 _profile.GemCost = Mathf.Max(0, EditorGUILayout.IntField(
                     new GUIContent("Gem Cost",
-                        "How many gems the room costs to draft. Outer Rooms cannot cost gems."),
+                        "How many gems the room costs to draft."),
                     _profile.GemCost));
 
                 _profile.Rarity = (RoomRarity)EditorGUILayout.EnumPopup(
@@ -208,8 +208,13 @@ namespace BluePrince.RoomTools.Editor
                 {
                     _profile.OuterRoom = EditorGUILayout.Toggle(
                         new GUIContent("Outer Room",
-                            "This is an outer room. Outer rooms cannot cost gems and are " +
-                            "always dead ends."),
+                            "This is an outer room, drafted through the door outside the " +
+                            "house rather than from the grid. Outer rooms are always dead " +
+                            "ends and cannot cost gems.\n\nThe cost itself works - it is " +
+                            "charged correctly in the second and third draft slots - but " +
+                            "the first slot has no way to take payment and the game " +
+                            "crashes when a priced room is offered there. Nothing can keep " +
+                            "a room out of that slot."),
                         _profile.OuterRoom);
                 }
                 if (!outerOk)
