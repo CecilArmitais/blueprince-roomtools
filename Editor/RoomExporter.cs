@@ -155,6 +155,21 @@ namespace BluePrince.RoomTools.Editor
                 // prefab, which is the whole point.
                 Object.DestroyImmediate(cloneRoom);
 
+                // THE STRIP IS NOW CHECKED, NOT TRUSTED.
+                //
+                // Today this cannot fail: one component, on the root, destroyed on the
+                // line above. It is here BEFORE it is needed, deliberately - the FSM
+                // authoring rework replaces that one component with markers scattered
+                // at arbitrary depth, and a missed one is not a degraded room. An
+                // authoring component is a MonoBehaviour type the GAME DOES NOT HAVE,
+                // so a prefab still carrying one is unloadable: the room fails to
+                // deserialize and nothing upstream reports why.
+                //
+                // Adding the check while it is a no-op means it can be seen passing
+                // before anything depends on it. Added later, alongside the markers, a
+                // bug in the check and a bug in the strip look identical from here.
+                if (!VerifyStripped(clone, room.Id)) return false;
+
                 // --- EMIT ---------------------------------------------------
                 if (!AssetDatabase.IsValidFolder(TempDir))
                     AssetDatabase.CreateFolder("Assets", "_RoomExportTemp");
@@ -552,6 +567,52 @@ namespace BluePrince.RoomTools.Editor
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Refuse the export if any AUTHORING component survived the strip.
+        ///
+        /// The rule is the assembly, not a list of type names: everything shipped in
+        /// `BluePrince.RoomTools.Runtime` is authoring-only, and a list would silently
+        /// stop covering the next component someone adds. `BpRoom` is that assembly's
+        /// only MonoBehaviour today; `BpFsm` and `BpArrayList` will land beside it and
+        /// be caught by this without anyone remembering to come back here.
+        ///
+        /// Null entries are reported too. `GetComponentsInChildren` yields null for a
+        /// MISSING SCRIPT, which is a different fault with the same ending - a prefab
+        /// the game cannot deserialize - and it costs one branch to name it rather
+        /// than crash on it.
+        /// </summary>
+        private static bool VerifyStripped(GameObject clone, string roomId)
+        {
+            var authoring = typeof(BpRoom).Assembly;
+            var offenders = new List<string>();
+
+            var all = clone.GetComponentsInChildren<Component>(true);
+            for (var i = 0; i < all.Length; i++)
+            {
+                var c = all[i];
+                if (c == null)
+                {
+                    offenders.Add("<missing script> - a component whose script could not be " +
+                                  "resolved. Its object is somewhere under the room root.");
+                    continue;
+                }
+
+                if (c.GetType().Assembly != authoring) continue;
+
+                offenders.Add($"{c.GetType().Name} on '{RelativePath(clone.transform, c.transform)}'");
+            }
+
+            if (offenders.Count == 0) return true;
+
+            Debug.LogError(
+                $"[RoomTools] export of '{roomId}' REFUSED: {offenders.Count} authoring " +
+                "component(s) survived the strip.\n   " + string.Join("\n   ", offenders) +
+                "\n\n   These types do not exist in the game, so a prefab carrying one cannot " +
+                "be loaded - the room would fail to deserialize with no useful error. This is " +
+                "an exporter bug rather than anything you did; the strip missed something.");
+            return false;
         }
 
         /// <summary>
