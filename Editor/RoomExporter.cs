@@ -110,9 +110,10 @@ namespace BluePrince.RoomTools.Editor
                 // which is what retires DoorTemplates and the copy-into-Assets dance with
                 // it: nothing has to live under Assets/ to be shippable if the exporter
                 // writes it there itself.
-                var fsmDocs = CollectFsms(clone);
+                var fsmDocs   = CollectFsms(clone);
+                var proxyDocs = CollectArrayLists(clone);
 
-                var json = BuildManifest(cloneRoom, doors, fsmDocs);
+                var json = BuildManifest(cloneRoom, doors, fsmDocs, proxyDocs);
 
                 // ASSETS REFERENCED ONLY BY MARKERS, captured BEFORE the strip.
                 //
@@ -144,12 +145,11 @@ namespace BluePrince.RoomTools.Editor
                 // Read from the CLONE's marker before the strip, like everything
                 // else here.
                 //
-                // FSM documents are NOT collected here any more - they are generated into
-                // the temp folder at EMIT and added to the build list directly, so there is
-                // no project asset to rescue.
-                if (cloneRoom.ArrayLists != null)
-                    foreach (var e in cloneRoom.ArrayLists)
-                        CollectAsset(markerAssets, e.Document);
+                // NEITHER FSM NOR PROXY documents are collected here any more - both are
+                // generated into the temp folder at EMIT and added to the build list
+                // directly, so there is no project asset to rescue. What is left is the
+                // card art, which is genuinely an authored asset the prefab never
+                // references.
                 // NO door-art harvesting any more. It existed because a marker's
                 // Panel/Frame/Handle children were destroyed by the strip below, so
                 // anything only they referenced fell out of the prefab's dependency
@@ -167,6 +167,8 @@ namespace BluePrince.RoomTools.Editor
                 // captured above. DestroyImmediate on each rather than on the objects: the
                 // objects are the author's own geometry and must survive.
                 foreach (var m in clone.GetComponentsInChildren<BpFsm>(true))
+                    if (m != null) Object.DestroyImmediate(m);
+                foreach (var m in clone.GetComponentsInChildren<BpArrayList>(true))
                     if (m != null) Object.DestroyImmediate(m);
 
                 // THE STRIP IS NOW CHECKED, NOT TRUSTED.
@@ -207,10 +209,12 @@ namespace BluePrince.RoomTools.Editor
                 // bundle can carry. UTF8 without a BOM and the content untouched: a
                 // document-mode FSM ships exactly the bytes the author pasted.
                 var fsmPaths = new List<string>();
-                for (var i = 0; i < fsmDocs.Count; i++)
+                var generated = new List<FsmDoc>(fsmDocs);
+                generated.AddRange(proxyDocs);
+                for (var i = 0; i < generated.Count; i++)
                 {
-                    var p = TempDir + "/" + fsmDocs[i].Name + ".json";
-                    File.WriteAllText(p, fsmDocs[i].Content, new UTF8Encoding(false));
+                    var p = TempDir + "/" + generated[i].Name + ".json";
+                    File.WriteAllText(p, generated[i].Content, new UTF8Encoding(false));
                     AssetDatabase.ImportAsset(p);
                     fsmPaths.Add(p);
                 }
@@ -408,7 +412,8 @@ namespace BluePrince.RoomTools.Editor
         // API rather than the "unset" the author meant.
         // ------------------------------------------------------------------
 
-        private static string BuildManifest(BpRoom room, List<DoorRecord> doors, List<FsmDoc> fsmDocs)
+        private static string BuildManifest(BpRoom room, List<DoorRecord> doors,
+                                            List<FsmDoc> fsmDocs, List<FsmDoc> proxyDocs)
         {
             var sb = new StringBuilder();
             sb.AppendLine("{");
@@ -533,7 +538,7 @@ namespace BluePrince.RoomTools.Editor
             }
             // The doors array closes here, but PlayMaker sections may follow, so
             // whether it takes a trailing comma depends on what comes next.
-            var playMaker = BuildPlayMakerSections(room, fsmDocs);
+            var playMaker = BuildPlayMakerSections(fsmDocs, proxyDocs);
             sb.AppendLine(playMaker.Length > 0 ? "  ]," : "  ]");
             if (playMaker.Length > 0) sb.Append(playMaker);
             sb.AppendLine("}");
@@ -556,10 +561,10 @@ namespace BluePrince.RoomTools.Editor
         /// (the game's own item rig reads inventory lists off a global object), and
         /// either can appear alone.
         /// </summary>
-        private static string BuildPlayMakerSections(BpRoom room, List<FsmDoc> fsmDocs)
+        private static string BuildPlayMakerSections(List<FsmDoc> fsmDocs, List<FsmDoc> proxyDocs)
         {
             var hasFsms   = fsmDocs != null && fsmDocs.Count > 0;
-            var hasArrays = room.ArrayLists != null && room.ArrayLists.Length > 0;
+            var hasArrays = proxyDocs != null && proxyDocs.Count > 0;
             if (!hasFsms && !hasArrays) return string.Empty;
 
             var sb = new StringBuilder();
@@ -582,15 +587,14 @@ namespace BluePrince.RoomTools.Editor
             if (hasArrays)
             {
                 sb.AppendLine("  \"arrayLists\": [");
-                for (var i = 0; i < room.ArrayLists.Length; i++)
+                for (var i = 0; i < proxyDocs.Count; i++)
                 {
-                    var e = room.ArrayLists[i];
                     sb.Append("    { \"document\": ");
-                    sb.Append(Quote(AssetName(e.Document)));
+                    sb.Append(Quote(proxyDocs[i].Name));
                     sb.Append(", \"target\": ");
-                    sb.Append(Quote(RelativePath(room.transform, e.Target)));
+                    sb.Append(Quote(proxyDocs[i].Target));
                     sb.Append(" }");
-                    sb.AppendLine(i < room.ArrayLists.Length - 1 ? "," : "");
+                    sb.AppendLine(i < proxyDocs.Count - 1 ? "," : "");
                 }
                 sb.AppendLine("  ]");
             }
@@ -646,6 +650,96 @@ namespace BluePrince.RoomTools.Editor
         }
 
         /// <summary>
+        /// Every `BpArrayList` under the clone, resolved into documents. Same rules as
+        /// <see cref="CollectFsms"/> - the parent is the target, inactive included.
+        /// </summary>
+        private static List<FsmDoc> CollectArrayLists(GameObject clone)
+        {
+            var docs = new List<FsmDoc>();
+            var perObject = new Dictionary<Transform, int>();
+
+            foreach (var m in clone.GetComponentsInChildren<BpArrayList>(true))
+            {
+                if (m == null) continue;
+
+                var target = RelativePath(clone.transform, m.transform);
+
+                int nth;
+                perObject.TryGetValue(m.transform, out nth);
+                perObject[m.transform] = nth + 1;
+
+                docs.Add(new FsmDoc
+                {
+                    Name    = MakeDocName(target, nth, "proxy_"),
+                    Target  = target,
+                    Content = MakeProxyDoc(m),
+                });
+            }
+            return docs;
+        }
+
+        /// <summary>
+        /// The proxy document. Small enough that the component carries fields rather than
+        /// JSON - unlike an FSM, whose format is open at the leaves and has to pass through
+        /// untouched.
+        ///
+        /// The two item forms are decided by the LIST'S TYPE, not by inspecting the entry:
+        /// a reference list writes `{"ref": "..."}`, a literal list writes the bare value.
+        /// Bare because `["a","b"]` reads better than `[{"value":"a"},{"value":"b"}]` and
+        /// cannot be ambiguous - a literal list never carries refs.
+        /// </summary>
+        private static string MakeProxyDoc(BpArrayList m)
+        {
+            // "\n" EXPLICITLY, never AppendLine - that emits Environment.NewLine, so the
+            // same room would produce CRLF documents on Windows and LF elsewhere. Generated
+            // output should not depend on who built it, and the FSM stubs are LF.
+            var sb = new StringBuilder();
+            sb.Append("{\n");
+            sb.Append("  \"schema\": 2,\n");
+            sb.Append("  \"kind\": \"ArrayListProxy\",\n");
+            sb.Append("  \"referenceName\": " + Quote(m.ReferenceName) + ",\n");
+            sb.Append("  \"preFillType\": " + Quote(m.Type.ToString()) + ",\n");
+
+            var items = m.Items ?? new string[0];
+            if (items.Length == 0) return sb.Append("  \"items\": []\n}\n").ToString();
+
+            sb.Append("  \"items\": [\n");
+            var reference = BpArrayList.IsReferenceType(m.Type);
+            for (var i = 0; i < items.Length; i++)
+            {
+                var raw = (items[i] ?? "").Trim();
+                sb.Append("    ");
+                sb.Append(reference ? "{ \"ref\": " + Quote(raw) + " }" : Literal(m.Type, raw));
+                sb.Append(i < items.Length - 1 ? ",\n" : "\n");
+            }
+            sb.Append("  ]\n}\n");
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// One literal entry as JSON. Validation has already refused anything unparseable,
+        /// so this formats rather than checks - a malformed entry cannot reach here.
+        /// </summary>
+        private static string Literal(BpArrayListType t, string raw)
+        {
+            if (t == BpArrayListType.String) return Quote(raw);
+            if (t == BpArrayListType.Bool)
+                return raw.Trim().ToLowerInvariant() == "true" ? "true" : "false";
+
+            var arity = BpArrayList.Arity(t);
+            if (arity == 0) return raw.Trim();          // Int, Float, Byte - a bare number
+
+            var parts = raw.Split(',');
+            var sb = new StringBuilder("[");
+            for (var i = 0; i < parts.Length; i++)
+            {
+                sb.Append(parts[i].Trim());
+                if (i < parts.Length - 1) sb.Append(", ");
+            }
+            return sb.Append("]").ToString();
+        }
+
+        /// <summary>
         /// A bundle-unique asset name for one FSM document, derived from where it sits.
         ///
         /// Uniqueness is by construction rather than by checking: two markers on the same
@@ -655,9 +749,9 @@ namespace BluePrince.RoomTools.Editor
         /// `&lt;id&gt;.json` and `&lt;id&gt;.prefab` would both be named `&lt;id&gt;` and shadow
         /// each other. That shipped once already.
         /// </summary>
-        private static string MakeDocName(string target, int nth)
+        private static string MakeDocName(string target, int nth, string prefix = "fsm_")
         {
-            var sb = new StringBuilder("fsm_");
+            var sb = new StringBuilder(prefix);
             if (string.IsNullOrEmpty(target) || target == ".") sb.Append("root");
             else
                 foreach (var c in target)

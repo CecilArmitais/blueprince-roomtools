@@ -385,6 +385,7 @@ namespace BluePrince.RoomTools.Editor
         private static void CheckPlayMaker(Result r, BpRoom room)
         {
             CheckFsmMarkers(r, room);
+            CheckArrayListMarkers(r, room);
 
             // THE OLD ARRAY IS A TRIPWIRE, not a supported path.
             //
@@ -400,18 +401,15 @@ namespace BluePrince.RoomTools.Editor
                         "no longer exported - shipping half-converted would give you a room " +
                         "whose doors do nothing.");
 
-            if (room.ArrayLists != null)
-                for (var i = 0; i < room.ArrayLists.Length; i++)
-                {
-                    var e = room.ArrayLists[i];
-                    if (e.Document == null)
-                    {
-                        r.Error($"ArrayLists[{i}] has no document.");
-                        continue;
-                    }
-                    CheckShippable(r, e.Document, $"ArrayLists[{i}] document");
-                    CheckTargetInRoom(r, room, e.Target, $"ArrayLists[{i}] ('{e.Document.name}')");
-                }
+            // The second tripwire, for the same reason as the first: the field is kept so
+            // a room authored before the rework fails loudly rather than exporting without
+            // its proxies and leaving every FSM that reads one to find nothing.
+            if (room.ArrayLists != null && room.ArrayLists.Length > 0)
+                r.Error($"This room still carries {room.ArrayLists.Length} entr(ies) in the " +
+                        "old `ArrayLists` array. Array lists are now components: add a " +
+                        "`Blue Prince/Array List` to the object that should carry each one. " +
+                        "The document's contents move onto the component - a reference name, " +
+                        "a type, and the entries - so there is no JSON file to keep.");
         }
 
         /// <summary>
@@ -468,6 +466,107 @@ namespace BluePrince.RoomTools.Editor
                             "empty. Either paste one, or tick Use Template.");
                 }
             }
+        }
+
+        /// <summary>
+        /// Every `BpArrayList` under the room.
+        ///
+        /// The name is the whole point of a proxy - an FSM addresses it by reference name
+        /// and nothing else - so an empty one is refused. Entries are checked here rather
+        /// than at load because a literal that will not parse is an authoring mistake with
+        /// an obvious fix, and finding out at load costs a deploy.
+        ///
+        /// AN EMPTY LIST IS NOT AN ERROR. 199 of this game's 746 proxies carry no prefill
+        /// at all; they exist to be filled while the game runs.
+        /// </summary>
+        private static void CheckArrayListMarkers(Result r, BpRoom room)
+        {
+            var markers = room.GetComponentsInChildren<BpArrayList>(true);
+            var namesPerObject = new Dictionary<Transform, List<string>>();
+
+            foreach (var m in markers)
+            {
+                if (m == null) continue;
+                var where = PathIn(room, m.transform);
+
+                if (string.IsNullOrWhiteSpace(m.ReferenceName))
+                {
+                    r.Error($"Array list on '{where}' has no reference name. FSMs address a " +
+                            "proxy by that name and by nothing else, so one without it can " +
+                            "never be found - and nothing reports it at runtime.");
+                    continue;
+                }
+
+                // Two proxies sharing a name on one object is ambiguous in exactly the way
+                // the loader cannot resolve: it destroys a same-named proxy before adding,
+                // so the second would silently replace the first.
+                List<string> seen;
+                if (!namesPerObject.TryGetValue(m.transform, out seen))
+                    namesPerObject[m.transform] = seen = new List<string>();
+                if (seen.Contains(m.ReferenceName))
+                    r.Error($"'{where}' has two array lists both named '{m.ReferenceName}'. " +
+                            "The loader replaces a same-named proxy rather than adding a " +
+                            "second, so one of them would silently vanish.");
+                seen.Add(m.ReferenceName);
+
+                if (m.Items == null) continue;
+                var reference = BpArrayList.IsReferenceType(m.Type);
+                var arity = BpArrayList.Arity(m.Type);
+
+                for (var i = 0; i < m.Items.Length; i++)
+                {
+                    var raw = (m.Items[i] ?? "").Trim();
+                    if (raw.Length == 0)
+                    {
+                        r.Error($"'{where}' ({m.ReferenceName}) entry {i} is empty.");
+                        continue;
+                    }
+                    if (reference) { CheckRefEncoding(r, where, m, i, raw); continue; }
+
+                    if (m.Type == BpArrayListType.String) continue;      // anything goes
+                    if (m.Type == BpArrayListType.Bool)
+                    {
+                        var t = raw.ToLowerInvariant();
+                        if (t != "true" && t != "false")
+                            r.Error($"'{where}' ({m.ReferenceName}) entry {i} is '{raw}'; a Bool " +
+                                    "list takes true or false.");
+                        continue;
+                    }
+
+                    var parts = arity == 0 ? new[] { raw } : raw.Split(',');
+                    if (arity > 0 && parts.Length != arity)
+                    {
+                        r.Error($"'{where}' ({m.ReferenceName}) entry {i} has {parts.Length} " +
+                                $"number(s); {m.Type} needs {arity}, comma separated.");
+                        continue;
+                    }
+                    foreach (var part in parts)
+                    {
+                        float f;
+                        if (!float.TryParse(part.Trim(), System.Globalization.NumberStyles.Float,
+                                            System.Globalization.CultureInfo.InvariantCulture, out f))
+                            r.Error($"'{where}' ({m.ReferenceName}) entry {i} contains " +
+                                    $"'{part.Trim()}', which is not a number.");
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// A reference entry has to carry a scheme the loader knows. This checks the PREFIX
+        /// only - whether the thing exists is a runtime question, and the loader answers it
+        /// by name rather than guessing.
+        /// </summary>
+        private static void CheckRefEncoding(Result r, string where, BpArrayList m, int i, string raw)
+        {
+            if (raw == "owner") return;
+            var schemes = new[] { "pool:", "asset:", "uobj:" };
+            foreach (var s in schemes) if (raw.StartsWith(s)) return;
+
+            r.Error($"'{where}' ({m.ReferenceName}) entry {i} is '{raw}', which names no " +
+                    $"scheme. A {m.Type} list holds references, so each entry must be " +
+                    "'owner', or start with 'pool:', 'asset:' or 'uobj:'. A pooled " +
+                    "item looks like 'pool:Pickup/BASEMENT KEY'.");
         }
 
         /// <summary>Slash path from the room root, for a message an author can act on.</summary>
