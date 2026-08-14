@@ -170,6 +170,8 @@ namespace BluePrince.RoomTools.Editor
                     if (m != null) Object.DestroyImmediate(m);
                 foreach (var m in clone.GetComponentsInChildren<BpArrayList>(true))
                     if (m != null) Object.DestroyImmediate(m);
+                foreach (var m in clone.GetComponentsInChildren<BpExternalTarget>(true))
+                    if (m != null) Object.DestroyImmediate(m);
 
                 // THE STRIP IS NOW CHECKED, NOT TRUSTED.
                 //
@@ -632,7 +634,7 @@ namespace BluePrince.RoomTools.Editor
             {
                 if (m == null) continue;
 
-                var target = RelativePath(clone.transform, m.transform);
+                var target = TargetFor(clone.transform, m.transform);
 
                 int nth;
                 perObject.TryGetValue(m.transform, out nth);
@@ -662,7 +664,7 @@ namespace BluePrince.RoomTools.Editor
             {
                 if (m == null) continue;
 
-                var target = RelativePath(clone.transform, m.transform);
+                var target = TargetFor(clone.transform, m.transform);
 
                 int nth;
                 perObject.TryGetValue(m.transform, out nth);
@@ -737,6 +739,28 @@ namespace BluePrince.RoomTools.Editor
                 if (i < parts.Length - 1) sb.Append(", ");
             }
             return sb.Append("]").ToString();
+        }
+
+        /// <summary>
+        /// The manifest target for a marker: normally where it sits, but the reference of a
+        /// <see cref="BpExternalTarget"/> when it is on one.
+        ///
+        /// The two forms cannot be confused because a relative path inside a room can never
+        /// begin with `asset:`, `pool:` or `uobj:`. That is what let external targets be
+        /// added without changing the meaning of a single existing document.
+        ///
+        /// ONLY the marker's OWN object is consulted, never an ancestor. A path below an
+        /// object the room does not own has no meaning we can express - the game decides
+        /// that hierarchy and can change it between versions - so ExportValidation refuses
+        /// a marker under an external target rather than quietly guessing one.
+        /// </summary>
+        private static string TargetFor(Transform root, Transform marker)
+        {
+            var ext = marker.GetComponent<BpExternalTarget>();
+            if (ext != null && BpExternalTarget.LooksExternal(ext.Reference))
+                return ext.Reference.Trim();
+
+            return RelativePath(root, marker);
         }
 
         /// <summary>

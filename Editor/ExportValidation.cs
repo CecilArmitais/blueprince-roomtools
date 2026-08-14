@@ -386,6 +386,7 @@ namespace BluePrince.RoomTools.Editor
         {
             CheckFsmMarkers(r, room);
             CheckArrayListMarkers(r, room);
+            CheckExternalTargets(r, room);
 
             // THE OLD ARRAY IS A TRIPWIRE, not a supported path.
             //
@@ -567,6 +568,70 @@ namespace BluePrince.RoomTools.Editor
                     $"scheme. A {m.Type} list holds references, so each entry must be " +
                     "'owner', or start with 'pool:', 'asset:' or 'uobj:'. A pooled " +
                     "item looks like 'pool:Pickup/BASEMENT KEY'.");
+        }
+
+        /// <summary>
+        /// Every `BpExternalTarget`.
+        ///
+        /// This is the one marker that points OUT of the room, so its mistakes are the ones
+        /// worth catching hardest - a bad reference here does not break a room, it either
+        /// refuses the whole load or installs an FSM onto the wrong game object.
+        ///
+        /// What CANNOT be checked here, and deliberately: whether the reference resolves.
+        /// This project has no idea what the game contains, and a check against a stale
+        /// catalogue would be worse than none. The loader checks the real thing and refuses
+        /// by name.
+        /// </summary>
+        private static void CheckExternalTargets(Result r, BpRoom room)
+        {
+            var markers = room.GetComponentsInChildren<BpExternalTarget>(true);
+
+            foreach (var m in markers)
+            {
+                if (m == null) continue;
+                var where = PathIn(room, m.transform);
+
+                if (string.IsNullOrWhiteSpace(m.Reference))
+                {
+                    r.Error($"External target on '{where}' names nothing. Give it a reference, " +
+                            "or remove the component - as it stands the objects on it would " +
+                            "install into the room itself, which is not what it says.");
+                    continue;
+                }
+
+                if (!BpExternalTarget.LooksExternal(m.Reference))
+                {
+                    r.Error($"External target on '{where}' is '{m.Reference.Trim()}', which names " +
+                            "no scheme. It must start with 'asset:', 'pool:' or 'uobj:' - a bare " +
+                            "path would be read as somewhere INSIDE this room, which is exactly " +
+                            "the confusion the prefixes prevent.");
+                    continue;
+                }
+
+                // A marker with nothing on it does nothing. Not an error - an author may be
+                // part way through - but silence here is how you ship a room that quietly
+                // does none of what you meant.
+                var fsms = m.GetComponents<BpFsm>();
+                var lists = m.GetComponents<BpArrayList>();
+                if (fsms.Length == 0 && lists.Length == 0)
+                    r.Warn($"External target on '{where}' points at '{m.Reference.Trim()}' but " +
+                           "carries no FSM and no array list, so it does nothing.");
+
+                // BELOW an external target is refused rather than guessed at. The game owns
+                // that object's children and can change them between versions, so a path
+                // under it is not something this format can honestly express.
+                var below = m.GetComponentsInChildren<BpFsm>(true);
+                var belowLists = m.GetComponentsInChildren<BpArrayList>(true);
+                var strays = 0;
+                foreach (var f in below) if (f != null && f.transform != m.transform) strays++;
+                foreach (var l in belowLists) if (l != null && l.transform != m.transform) strays++;
+
+                if (strays > 0)
+                    r.Error($"'{where}' is an external target, and {strays} marker(s) sit BELOW " +
+                            "it rather than on it. A path underneath an object the room does not " +
+                            "own cannot be expressed - the game decides that hierarchy. Move them " +
+                            "onto this object, or give the child its own external target.");
+            }
         }
 
         /// <summary>Slash path from the room root, for a message an author can act on.</summary>
