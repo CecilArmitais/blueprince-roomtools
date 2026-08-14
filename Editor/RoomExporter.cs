@@ -105,7 +105,14 @@ namespace BluePrince.RoomTools.Editor
                     }
                 }
 
-                var json = BuildManifest(cloneRoom, doors);
+                // FSM MARKERS, read off the hierarchy before anything is stripped. Their
+                // documents are GENERATED here rather than referenced as project assets,
+                // which is what retires DoorTemplates and the copy-into-Assets dance with
+                // it: nothing has to live under Assets/ to be shippable if the exporter
+                // writes it there itself.
+                var fsmDocs = CollectFsms(clone);
+
+                var json = BuildManifest(cloneRoom, doors, fsmDocs);
 
                 // ASSETS REFERENCED ONLY BY MARKERS, captured BEFORE the strip.
                 //
@@ -136,9 +143,10 @@ namespace BluePrince.RoomTools.Editor
                 //
                 // Read from the CLONE's marker before the strip, like everything
                 // else here.
-                if (cloneRoom.Fsms != null)
-                    foreach (var e in cloneRoom.Fsms)
-                        CollectAsset(markerAssets, e.Document);
+                //
+                // FSM documents are NOT collected here any more - they are generated into
+                // the temp folder at EMIT and added to the build list directly, so there is
+                // no project asset to rescue.
                 if (cloneRoom.ArrayLists != null)
                     foreach (var e in cloneRoom.ArrayLists)
                         CollectAsset(markerAssets, e.Document);
@@ -154,6 +162,12 @@ namespace BluePrince.RoomTools.Editor
                 // doors are ordinary authored objects now and must SURVIVE into the
                 // prefab, which is the whole point.
                 Object.DestroyImmediate(cloneRoom);
+
+                // The FSM markers go the same way, and their documents have already been
+                // captured above. DestroyImmediate on each rather than on the objects: the
+                // objects are the author's own geometry and must survive.
+                foreach (var m in clone.GetComponentsInChildren<BpFsm>(true))
+                    if (m != null) Object.DestroyImmediate(m);
 
                 // THE STRIP IS NOW CHECKED, NOT TRUSTED.
                 //
@@ -188,6 +202,19 @@ namespace BluePrince.RoomTools.Editor
                 File.WriteAllText(manifestPath, json, new UTF8Encoding(false));
                 PrefabUtility.SaveAsPrefabAsset(clone, prefabPath);
                 AssetDatabase.ImportAsset(manifestPath);
+
+                // FSM DOCUMENTS, written into the temp folder so they are real assets the
+                // bundle can carry. UTF8 without a BOM and the content untouched: a
+                // document-mode FSM ships exactly the bytes the author pasted.
+                var fsmPaths = new List<string>();
+                for (var i = 0; i < fsmDocs.Count; i++)
+                {
+                    var p = TempDir + "/" + fsmDocs[i].Name + ".json";
+                    File.WriteAllText(p, fsmDocs[i].Content, new UTF8Encoding(false));
+                    AssetDatabase.ImportAsset(p);
+                    fsmPaths.Add(p);
+                }
+
                 AssetDatabase.SaveAssets();
 
                 // --- BUILD --------------------------------------------------
@@ -195,6 +222,7 @@ namespace BluePrince.RoomTools.Editor
                 // textures and materials the prefab references come along
                 // automatically; nothing else does.
                 var assets = new List<string> { prefabPath, manifestPath };
+                assets.AddRange(fsmPaths);
 
                 // Roots for the closure: the prefab, plus everything the markers
                 // referenced. A material dragged onto a door drags its textures
@@ -380,7 +408,7 @@ namespace BluePrince.RoomTools.Editor
         // API rather than the "unset" the author meant.
         // ------------------------------------------------------------------
 
-        private static string BuildManifest(BpRoom room, List<DoorRecord> doors)
+        private static string BuildManifest(BpRoom room, List<DoorRecord> doors, List<FsmDoc> fsmDocs)
         {
             var sb = new StringBuilder();
             sb.AppendLine("{");
@@ -505,7 +533,7 @@ namespace BluePrince.RoomTools.Editor
             }
             // The doors array closes here, but PlayMaker sections may follow, so
             // whether it takes a trailing comma depends on what comes next.
-            var playMaker = BuildPlayMakerSections(room);
+            var playMaker = BuildPlayMakerSections(room, fsmDocs);
             sb.AppendLine(playMaker.Length > 0 ? "  ]," : "  ]");
             if (playMaker.Length > 0) sb.Append(playMaker);
             sb.AppendLine("}");
@@ -517,18 +545,20 @@ namespace BluePrince.RoomTools.Editor
         ///
         /// Targets are written RELATIVE TO THE ROOM ROOT. Relative rather than
         /// absolute so a path survives the room being renamed and never depends on
-        /// what the loader decides to call the prefab - and because the author
-        /// dragged a Transform rather than typing a string, a renamed object cannot
-        /// leave a stale path behind.
+        /// what the loader decides to call the prefab.
+        ///
+        /// An FSM's target is now WHERE ITS MARKER SITS, derived by `CollectFsms`, so a
+        /// stale path is not merely unlikely - it cannot be expressed. Proxies still carry
+        /// a dragged Transform and get theirs the old way until Phase 3.
         ///
         /// The two lists are independent. Nothing here pairs an FSM with a proxy:
         /// a proxy can serve several FSMs, an FSM can read proxies it does not own
         /// (the game's own item rig reads inventory lists off a global object), and
         /// either can appear alone.
         /// </summary>
-        private static string BuildPlayMakerSections(BpRoom room)
+        private static string BuildPlayMakerSections(BpRoom room, List<FsmDoc> fsmDocs)
         {
-            var hasFsms   = room.Fsms       != null && room.Fsms.Length       > 0;
+            var hasFsms   = fsmDocs != null && fsmDocs.Count > 0;
             var hasArrays = room.ArrayLists != null && room.ArrayLists.Length > 0;
             if (!hasFsms && !hasArrays) return string.Empty;
 
@@ -536,16 +566,15 @@ namespace BluePrince.RoomTools.Editor
 
             if (hasFsms)
             {
-                sb.AppendLine(hasArrays ? "  \"fsms\": [" : "  \"fsms\": [");
-                for (var i = 0; i < room.Fsms.Length; i++)
+                sb.AppendLine("  \"fsms\": [");
+                for (var i = 0; i < fsmDocs.Count; i++)
                 {
-                    var e = room.Fsms[i];
                     sb.Append("    { \"document\": ");
-                    sb.Append(Quote(AssetName(e.Document)));
+                    sb.Append(Quote(fsmDocs[i].Name));
                     sb.Append(", \"target\": ");
-                    sb.Append(Quote(RelativePath(room.transform, e.Target)));
+                    sb.Append(Quote(fsmDocs[i].Target));
                     sb.Append(" }");
-                    sb.AppendLine(i < room.Fsms.Length - 1 ? "," : "");
+                    sb.AppendLine(i < fsmDocs.Count - 1 ? "," : "");
                 }
                 sb.AppendLine(hasArrays ? "  ]," : "  ]");
             }
@@ -567,6 +596,99 @@ namespace BluePrince.RoomTools.Editor
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>One FSM marker, resolved into what the manifest and the bundle each need.</summary>
+        private struct FsmDoc
+        {
+            public string Name;      // asset name inside the bundle, unique by construction
+            public string Target;    // path from the room root; "." is the root itself
+            public string Content;   // the document text, written VERBATIM
+        }
+
+        /// <summary>
+        /// Every `BpFsm` under the clone, in hierarchy order, resolved into documents.
+        ///
+        /// THE PARENT IS THE TARGET, so there is no path to validate and no way for one to
+        /// go stale - the old array carried a document and a dragged Transform that could
+        /// disagree. `includeInactive` is TRUE: an FSM on a disabled object is easy to
+        /// author and would otherwise be dropped silently.
+        ///
+        /// Ordering is hierarchy order, and it does not matter. A PlayMaker reference
+        /// encodes a name plus an ordinal among SAME-NAMED FSMs on one object, so distinct
+        /// names make the ordinal 0. Two sharing a name on one object is the only case that
+        /// could care, and ExportValidation refuses it.
+        /// </summary>
+        private static List<FsmDoc> CollectFsms(GameObject clone)
+        {
+            var docs = new List<FsmDoc>();
+            var perObject = new Dictionary<Transform, int>();
+
+            foreach (var m in clone.GetComponentsInChildren<BpFsm>(true))
+            {
+                if (m == null) continue;
+
+                var target = RelativePath(clone.transform, m.transform);
+
+                int nth;
+                perObject.TryGetValue(m.transform, out nth);
+                perObject[m.transform] = nth + 1;
+
+                docs.Add(new FsmDoc
+                {
+                    Name    = MakeDocName(target, nth),
+                    Target  = target,
+                    Content = m.UseTemplate ? MakeTemplateStub(m.TemplateName, m.EffectiveName)
+                                            : m.Json,
+                });
+            }
+            return docs;
+        }
+
+        /// <summary>
+        /// A bundle-unique asset name for one FSM document, derived from where it sits.
+        ///
+        /// Uniqueness is by construction rather than by checking: two markers on the same
+        /// object differ by <paramref name="nth"/>, and markers on different objects have
+        /// different paths. The `fsm_` prefix keeps it clear of the prefab (`&lt;id&gt;`) and
+        /// the manifest (`&lt;id&gt;.manifest`) - Unity drops only the LAST extension, so
+        /// `&lt;id&gt;.json` and `&lt;id&gt;.prefab` would both be named `&lt;id&gt;` and shadow
+        /// each other. That shipped once already.
+        /// </summary>
+        private static string MakeDocName(string target, int nth)
+        {
+            var sb = new StringBuilder("fsm_");
+            if (string.IsNullOrEmpty(target) || target == ".") sb.Append("root");
+            else
+                foreach (var c in target)
+                    sb.Append((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+                              || (c >= '0' && c <= '9') || c == '-' ? c : '_');
+
+            if (nth > 0) sb.Append("_").Append(nth + 1);
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// The ~220-byte document that links a template and carries no graph of its own.
+        ///
+        /// Byte-for-byte the shape the three hand-made door templates shipped as - LF, two
+        /// spaces, trailing newline - because that is the acceptance test for this change,
+        /// and because the format's own reader treats an absent graph as the deliberate
+        /// "the template supplies it" case rather than as an empty FSM.
+        /// </summary>
+        private static string MakeTemplateStub(string template, string fsmName)
+        {
+            return "{\n"
+                 + "  \"schema\": 2,\n"
+                 + "  \"name\": " + Quote(fsmName) + ",\n"
+                 + "  \"startState\": null,\n"
+                 + "  \"description\": null,\n"
+                 + "  \"component\": { \"enabled\": true, \"template\": " + Quote(template) + " },\n"
+                 + "  \"events\": [],\n"
+                 + "  \"variables\": [],\n"
+                 + "  \"globalTransitions\": [],\n"
+                 + "  \"states\": []\n"
+                 + "}\n";
         }
 
         /// <summary>

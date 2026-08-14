@@ -384,19 +384,21 @@ namespace BluePrince.RoomTools.Editor
         /// </summary>
         private static void CheckPlayMaker(Result r, BpRoom room)
         {
-            if (room.Fsms != null)
-                for (var i = 0; i < room.Fsms.Length; i++)
-                {
-                    var e = room.Fsms[i];
-                    if (e.Document == null)
-                    {
-                        r.Error($"Fsms[{i}] has no document. An empty slot exports as a " +
-                                "manifest entry naming nothing, and the room is refused at load.");
-                        continue;
-                    }
-                    CheckShippable(r, e.Document, $"Fsms[{i}] document");
-                    CheckTargetInRoom(r, room, e.Target, $"Fsms[{i}] ('{e.Document.name}')");
-                }
+            CheckFsmMarkers(r, room);
+
+            // THE OLD ARRAY IS A TRIPWIRE, not a supported path.
+            //
+            // The field is kept ONLY so that a room authored before the rework fails loudly.
+            // Deleting it would be worse: Unity matches serialised data by NAME, so the
+            // entries would be dropped on load and the room would export with no FSMs at
+            // all, no warning, and doors that silently do nothing.
+            if (room.Fsms != null && room.Fsms.Length > 0)
+                r.Error($"This room still carries {room.Fsms.Length} entr(ies) in the old " +
+                        "`Fsms` array. FSMs are now components: add a `Blue Prince/FSM` to " +
+                        "the object that should carry each one, and the parent becomes the " +
+                        "target. Nothing migrates them automatically, and the old array is " +
+                        "no longer exported - shipping half-converted would give you a room " +
+                        "whose doors do nothing.");
 
             if (room.ArrayLists != null)
                 for (var i = 0; i < room.ArrayLists.Length; i++)
@@ -420,6 +422,66 @@ namespace BluePrince.RoomTools.Editor
         /// object, with no error anywhere. Silently wrong beats loudly broken only
         /// in the wrong direction.
         /// </summary>
+        /// <summary>
+        /// Every `BpFsm` under the room.
+        ///
+        /// There is no target to check - the parent IS the target, so the whole class of
+        /// "points at something outside the room" cannot be expressed any more. What is
+        /// left is the two ways a marker can be empty, and the one collision the design
+        /// can produce.
+        /// </summary>
+        private static void CheckFsmMarkers(Result r, BpRoom room)
+        {
+            var markers = room.GetComponentsInChildren<BpFsm>(true);
+            var namesPerObject = new Dictionary<Transform, List<string>>();
+
+            foreach (var m in markers)
+            {
+                if (m == null) continue;
+                var where = PathIn(room, m.transform);
+
+                if (m.UseTemplate)
+                {
+                    if (string.IsNullOrWhiteSpace(m.TemplateName))
+                        r.Error($"FSM on '{where}' uses a template but names none. It would " +
+                                "export as a stub linking nothing, and the room is refused " +
+                                "at load.");
+
+                    // Same-named FSMs on ONE object are told apart only by attach order,
+                    // which an author cannot see. Distinct names make the ordinal 0 and the
+                    // question disappears - so this is an error with a one-word fix rather
+                    // than a warning about something subtle.
+                    List<string> seen;
+                    if (!namesPerObject.TryGetValue(m.transform, out seen))
+                        namesPerObject[m.transform] = seen = new List<string>();
+
+                    var name = m.EffectiveName;
+                    if (seen.Contains(name))
+                        r.Error($"'{where}' has two FSMs both named '{name}'. References " +
+                                "between FSMs resolve by name plus attach order, and attach " +
+                                "order is not something you can see or set. Rename one.");
+                    seen.Add(name);
+                }
+                else if (string.IsNullOrWhiteSpace(m.Json))
+                {
+                    r.Error($"FSM on '{where}' is set to supply a document but its JSON is " +
+                            "empty. Either paste one, or tick Use Template.");
+                }
+            }
+        }
+
+        /// <summary>Slash path from the room root, for a message an author can act on.</summary>
+        private static string PathIn(BpRoom room, Transform t)
+        {
+            if (t == null) return "<null>";
+            if (t == room.transform) return "the room root";
+            var path = t.name;
+            var p = t.parent;
+            var guard = 0;
+            while (p != null && p != room.transform && guard < 32) { path = p.name + "/" + path; p = p.parent; guard++; }
+            return path;
+        }
+
         private static void CheckTargetInRoom(Result r, BpRoom room, Transform target, string what)
         {
             if (target == null) return;                 // empty means the root, and that is legal

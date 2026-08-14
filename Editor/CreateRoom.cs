@@ -464,28 +464,29 @@ namespace BluePrince.RoomTools.Editor
             box.size   = new Vector3(size, 0.1f, size);
             box.center = new Vector3(0f, -0.05f, 0f);
 
-            // --- doors, and the FSM documents that make them doors ---------------
+            // --- doors, and the FSMs that make them doors ------------------------
+            //
+            // Each door part gets a BpFsm ON ITSELF, linked to the game's own template.
+            // There is no document to copy into the project and no path to keep in sync:
+            // the component sits on the thing it drives, and the exporter reads the target
+            // off the hierarchy. That is what retired DoorTemplates and the
+            // Assets/RoomTools/DoorTemplates folder along with it.
+            //
+            // The three templates are the game's own, by name. A stub linking one is ~220
+            // bytes and rebuilds the full behaviour on Init, so it stays current with the
+            // game instead of freezing a copy of it.
             var doorsRoot = root.transform.Find("_GAMEPLAY/_DOORS");
             var sides = RoomShapes.DoorsFor(shape);
-            var fsms = new List<BpRoom.FsmEntry>();
-
-            var codeDoc    = DoorTemplates.Load("door_code_fsm");
-            var panelDoc   = DoorTemplates.Load("door_panel_fsm");
-            var deadEndDoc = DoorTemplates.Load("door_deadend_fsm");
 
             foreach (var side in sides)
             {
                 Transform code, quads, finder;
                 RoomShapes.Build(doorsRoot, side, inset, out code, out quads, out finder);
 
-                // Order matters when two FSMs share a target - a PlayMaker reference
-                // encodes a name AND an ordinal, and the ordinal is attach order. These
-                // three have distinct targets, so the order here is only readability.
-                if (codeDoc    != null) fsms.Add(new BpRoom.FsmEntry { Document = codeDoc,    Target = code });
-                if (panelDoc   != null) fsms.Add(new BpRoom.FsmEntry { Document = panelDoc,   Target = quads });
-                if (deadEndDoc != null) fsms.Add(new BpRoom.FsmEntry { Document = deadEndDoc, Target = finder });
+                LinkTemplate(code,   "doorfsm-new");
+                LinkTemplate(quads,  "Basic Door B");
+                LinkTemplate(finder, "deadendfinder");
             }
-            room.Fsms = fsms.ToArray();
 
             Selection.activeGameObject = root;
             EditorGUIUtility.PingObject(root);
@@ -504,8 +505,8 @@ namespace BluePrince.RoomTools.Editor
             {
                 Debug.Log(
                     "[RoomTools] created a " + shape + " room: " + RoomShapes.Describe(shape) +
-                    ", rotator '" + RoomRotators.NameOf(RoomShapes.RotatorFor(shape)) + "', " + fsms.Count +
-                    " FSM document(s) wired.\n" +
+                    ", rotator '" + RoomRotators.NameOf(RoomShapes.RotatorFor(shape)) + "', " +
+                    (sides.Length * 3) + " FSM component(s) wired.\n" +
                     "   The doors are STRUCTURE ONLY - Door Code, Door Quads and DeadEndFinder, " +
                     "with the trigger volume. Add your own art under each door; the stock rooms " +
                     "put 'Door Frame Industrial' beside 'Door Code', and 'Panel Visual' plus " +
@@ -536,79 +537,20 @@ namespace BluePrince.RoomTools.Editor
             }
             return current;
         }
-    }
 
-    /// <summary>
-    /// The three door FSM stubs: shipped in this package, COPIED into the project.
-    ///
-    /// The package carries the masters because a door is not a door without them - a
-    /// `Create Room` that produced doors and left the author to find documents for them
-    /// would be handing over a broken room. But the copy is not tidiness, it is required:
-    /// `RoomExporter.CollectAsset` drops every asset outside `Assets/` before the build
-    /// list is assembled, so a room referencing them in `Packages/` exports "successfully"
-    /// with a manifest naming three documents the bundle does not contain. Measured, not
-    /// assumed - the first build did exactly that, and only reading the bundle manifest
-    /// showed it.
-    ///
-    /// Copying also gives the author something they can edit. A door that should behave
-    /// differently needs an UNTEMPLATED document, and that starts by editing this one.
-    ///
-    /// Each stub is ~220 bytes and carries no graph: it names a stock template
-    /// (`doorfsm-new`, `Basic Door B`, `deadendfinder`) and lets the game supply the
-    /// states. That is the intended way to ship a templated FSM - a templated component
-    /// rebuilds from its template on the next Init anyway, so carrying a copy of the graph
-    /// would be ~247 KB that gets discarded.
-    /// </summary>
-    internal static class DoorTemplates
-    {
-        private const string PackageDir =
-            "Packages/com.cecilarmitais.blueprince-roomtools/DoorTemplates/";
-
-        /// <summary>Where the project's own copies live. Not configurable: the exporter
-        /// finds them through the BpRoom reference, so the path only has to be stable.</summary>
-        public const string ProjectDir = "Assets/RoomTools/DoorTemplates/";
-
-        public static TextAsset Load(string stem)
+        /// <summary>
+        /// Put a BpFsm on <paramref name="t"/> linked to one of the game's own templates.
+        ///
+        /// ON the object, not pointing at it. The exporter derives the manifest target from
+        /// where this component sits, so a door part renamed or reparented carries its FSM
+        /// with it and there is no path to fall out of step.
+        /// </summary>
+        private static void LinkTemplate(Transform t, string templateName)
         {
-            var projectPath = ProjectDir + stem + ".json";
-
-            var existing = AssetDatabase.LoadAssetAtPath<TextAsset>(projectPath);
-            if (existing != null) return existing;   // never overwrite an edited copy
-
-            var source = PackageDir + stem + ".json";
-            if (AssetDatabase.LoadAssetAtPath<TextAsset>(source) == null)
-            {
-                Debug.LogError(
-                    "[RoomTools] door FSM template '" + stem + "' is missing from the package " +
-                    "(expected " + source + "). The doors will be built but will carry NO FSM, " +
-                    "which makes them inert scenery: they will not open, and the export will " +
-                    "not object because a door with no document is structurally fine.");
-                return null;
-            }
-
-            EnsureFolder(ProjectDir);
-            if (!AssetDatabase.CopyAsset(source, projectPath))
-            {
-                Debug.LogError("[RoomTools] could not copy " + source + " to " + projectPath +
-                               ". The doors will be built without FSM documents.");
-                return null;
-            }
-            AssetDatabase.ImportAsset(projectPath);
-            Debug.Log("[RoomTools] copied door FSM template to " + projectPath +
-                      " - it must live under Assets/ to reach the bundle, and it is yours to edit.");
-            return AssetDatabase.LoadAssetAtPath<TextAsset>(projectPath);
-        }
-
-        private static void EnsureFolder(string dir)
-        {
-            var parts = dir.TrimEnd('/').Split('/');
-            var built = parts[0];                      // "Assets"
-            for (var i = 1; i < parts.Length; i++)
-            {
-                var next = built + "/" + parts[i];
-                if (!AssetDatabase.IsValidFolder(next)) AssetDatabase.CreateFolder(built, parts[i]);
-                built = next;
-            }
+            if (t == null) return;
+            var f = Undo.AddComponent<BpFsm>(t.gameObject);
+            f.UseTemplate  = true;
+            f.TemplateName = templateName;
         }
     }
 }

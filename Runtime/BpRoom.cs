@@ -275,15 +275,26 @@ namespace BluePrince.RoomTools
         public const string FallbackMaterial = "Bequest__MasterMaterial";
 
         [Header("PlayMaker")]
-        [Tooltip("PlayMaker FSMs to install on this room at load.\n\n" +
-                 "The document is a TextAsset holding JSON that BluePrinceAPI's FSM " +
-                 "exporter produced - export a stock room's FSM from the running " +
-                 "game and edit it. The target is the object in THIS room that " +
-                 "should carry it; leave it empty for the room root.\n\n" +
-                 "ORDER MATTERS when two FSMs share a target. A PlayMaker reference " +
-                 "to another FSM encodes a name AND an ordinal, and the ordinal is " +
-                 "attach order - so two same-named FSMs on one object resolve by the " +
-                 "order they appear here.")]
+
+        // RETIRED, AND KEPT ONLY AS A TRIPWIRE.
+        //
+        // FSMs are components now - `Blue Prince/FSM` on the object that should carry one,
+        // so the parent is the target and there is no path to keep in step. This array is
+        // no longer read by the exporter.
+        //
+        // It is not DELETED because Unity matches serialised data by NAME: removing the
+        // field would drop the entries from every room already authored, and those rooms
+        // would then export cleanly with no FSMs at all and no warning. Keeping it means
+        // ExportValidation can see the leftovers and refuse, which is the loud failure.
+        //
+        // It stays VISIBLE for the same reason - an author who hits that error has to be
+        // able to find these and clear them.
+        [Tooltip("RETIRED - do not use. FSMs are components now: add a 'Blue Prince/FSM' " +
+                 "to the object that should carry one.\n\n" +
+                 "This array is no longer exported. It is still here so a room authored " +
+                 "before the change fails loudly instead of silently shipping without its " +
+                 "FSMs. If anything is listed here, move each entry to a component on its " +
+                 "target object and then empty this list.")]
         public FsmEntry[] Fsms;
 
         [Tooltip("PlayMaker ArrayList proxies to build on this room at load.\n\n" +
