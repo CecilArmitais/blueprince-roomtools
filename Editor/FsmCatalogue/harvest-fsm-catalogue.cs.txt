@@ -1,0 +1,153 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// HARVESTER FOR fsm-catalogue.json — NOT A UNITY SCRIPT.
+//
+// This runs INSIDE THE RUNNING GAME through Bridge, not in the Unity editor. It
+// is .cs.txt on purpose: as .cs, Unity would compile it and fail on Il2CppSystem
+// and PlayMakerFSM, which exist only in the game process.
+//
+//     export BRIDGE_CONFIG=<game>/BepInEx/config/com.local.bridge.cfg
+//     python bridge/bridge.py harvest-fsm-catalogue.cs.txt      # copy to .cs first
+//
+// ── WHAT IT PRODUCES, AND WHY THERE ARE TWO FILES ────────────────────────────
+//
+// It writes ONE file: the REFERENCE DUMP, which includes PlayMaker's own tooltip
+// strings in `sourceTooltip`. That file is HutongGames' content and must never be
+// committed or shipped. Keep it local.
+//
+// `fsm-catalogue.json` — the shipped file — is DERIVED from the dump by dropping
+// every `sourceTooltip`. Our tooltips are written by hand into the shipped file,
+// paraphrased, using the dump only as reference.
+//
+// ── RE-HARVESTING MERGES, IT DOES NOT OVERWRITE ──────────────────────────────
+//
+// Hand-written tooltips live in the shipped file. Regenerating it from a fresh
+// dump without merging them forward would silently delete the entire writing
+// effort. Any regeneration step has to carry `tooltip` values across by
+// (actionType, field).
+//
+// ── ONE EXTRACTION TRAP, WHICH COST THREE ATTEMPTS ───────────────────────────
+//
+// Reading an attribute's string needs Il2CppSystem.Convert.ToString(raw). Both
+// of the obvious routes fail: .ToString() returns the literal "Il2CppSystem.Object",
+// and TryCast<Il2CppSystem.String>() throws "is not an Il2Cpp reference type".
+//
+// Measured 2026-08-13 against Blue Prince: 36 templates, 354 action types,
+// 1976 fields, of which 1548 carry a Tooltip, 518 a UIHint, 443 RequiredField.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// PHASE 1 HARVEST - the reference dump.
+//
+// Writes the FULL catalogue, including PlayMaker's own tooltip text, to disk. This file
+// is the LOCAL working artifact and must NOT be committed or shipped: the tooltip strings
+// are HutongGames' content. The shipped catalogue is derived from it by dropping
+// `sourceTooltip` and filling `tooltip` with our own paraphrases.
+//
+// Written to a file rather than returned, because the payload is far larger than an eval
+// result should carry.
+var esc = new System.Func<string,string>(s => {
+    if (s == null) return "null";
+    var b = new System.Text.StringBuilder("\"");
+    foreach (var c in s) {
+        if (c == '"') b.Append("\\\"");
+        else if (c == '\\') b.Append("\\\\");
+        else if (c == '\n') b.Append("\\n");
+        else if (c == '\r') b.Append("\\r");
+        else if (c == '\t') b.Append("\\t");
+        else if (c < ' ') b.Append("\\u" + ((int)c).ToString("x4"));
+        else b.Append(c);
+    }
+    return b.Append("\"").ToString();
+});
+
+// --- usage counts, and one Type per distinct action ---
+var counts  = new System.Collections.Generic.Dictionary<string,int>();
+var typeObj = new System.Collections.Generic.Dictionary<string,Il2CppSystem.Type>();
+foreach (var f in Resources.FindObjectsOfTypeAll<PlayMakerFSM>()) {
+    if (f.FsmStates == null) continue;
+    foreach (var s in f.FsmStates) {
+        if (s.Actions == null) continue;
+        for (var i = 0; i < s.Actions.Length; i++) {
+            if (s.Actions[i] == null) continue;
+            var t = s.Actions[i].GetIl2CppType();
+            var n = t.FullName;
+            if (counts.ContainsKey(n)) counts[n] = counts[n] + 1;
+            else { counts[n] = 1; typeObj[n] = t; }
+        }
+    }
+}
+
+var flags = Il2CppSystem.Reflection.BindingFlags.Instance
+          | Il2CppSystem.Reflection.BindingFlags.Public
+          | Il2CppSystem.Reflection.BindingFlags.NonPublic;
+
+var j = new System.Text.StringBuilder();
+j.Append("{\n  \"note\": \"LOCAL REFERENCE DUMP - contains PlayMaker's own tooltip text. ");
+j.Append("Do not commit or ship. Derive the shipped catalogue by dropping sourceTooltip.\",\n");
+
+// --- templates ---
+j.Append("  \"templates\": [");
+var tf = true;
+foreach (var tpl in Resources.FindObjectsOfTypeAll<FsmTemplate>()) {
+    if (!tf) j.Append(", ");
+    j.Append(esc(tpl.name)); tf = false;
+}
+j.Append("],\n  \"actions\": {\n");
+
+var firstAction = true;
+foreach (var kv in typeObj) {
+    if (!firstAction) j.Append(",\n");
+    firstAction = false;
+    j.Append("    " + esc(kv.Key) + ": {\n");
+    j.Append("      \"uses\": " + counts[kv.Key] + ",\n");
+    j.Append("      \"fields\": [\n");
+
+    var fields = kv.Value.GetFields();
+    var firstField = true;
+    for (var k = 0; k < fields.Length; k++) {
+        if (!firstField) j.Append(",\n");
+        firstField = false;
+
+        string tip = null, hint = null, objType = null;
+        var required = false; var slider = false;
+
+        var attrs = fields[k].GetCustomAttributes(false);
+        if (attrs != null)
+            for (var a = 0; a < attrs.Length; a++) {
+                var at = attrs[a].GetIl2CppType();
+                var an = at.Name;
+                if (an.IndexOf("RequiredField", System.StringComparison.Ordinal) >= 0) required = true;
+                else if (an.IndexOf("HasFloatSlider", System.StringComparison.Ordinal) >= 0) slider = true;
+                else if (an.IndexOf("Tooltip", System.StringComparison.Ordinal) >= 0
+                      || an.IndexOf("UIHint", System.StringComparison.Ordinal) >= 0
+                      || an.IndexOf("ObjectType", System.StringComparison.Ordinal) >= 0) {
+                    var af = at.GetFields(flags);
+                    for (var q = 0; q < af.Length; q++) {
+                        var raw = af[q].GetValue(attrs[a]);
+                        if (raw == null) continue;
+                        var val = Il2CppSystem.Convert.ToString(raw);
+                        if (an.IndexOf("Tooltip", System.StringComparison.Ordinal) >= 0 && tip == null) tip = val;
+                        else if (an.IndexOf("UIHint", System.StringComparison.Ordinal) >= 0 && hint == null) hint = val;
+                        else if (an.IndexOf("ObjectType", System.StringComparison.Ordinal) >= 0 && objType == null) objType = val;
+                    }
+                }
+            }
+
+        j.Append("        { \"name\": " + esc(fields[k].Name));
+        j.Append(", \"type\": " + esc(fields[k].FieldType.Name));
+        if (required) j.Append(", \"required\": true");
+        if (slider)   j.Append(", \"slider\": true");
+        if (hint != null)    j.Append(", \"uiHint\": " + esc(hint));
+        if (objType != null) j.Append(", \"objectType\": " + esc(objType));
+        j.Append(", \"tooltip\": \"\"");
+        if (tip != null) j.Append(", \"sourceTooltip\": " + esc(tip));
+        j.Append(" }");
+    }
+    j.Append("\n      ]\n    }");
+}
+j.Append("\n  }\n}\n");
+
+// EDIT ME before running. Point it anywhere OUTSIDE a repo: the file this
+// writes carries PlayMaker's tooltip text and must not be committed.
+var path = @"C:\Temp\fsm-catalogue-reference.json";
+System.IO.File.WriteAllText(path, j.ToString());
+"wrote " + j.Length + " chars for " + typeObj.Count + " action types -> " + path
