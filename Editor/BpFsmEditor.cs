@@ -119,21 +119,79 @@ namespace BluePrince.RoomTools.Editor
             EditorGUILayout.PropertyField(fsmName, new GUIContent("FSM Name"));
         }
 
+        // Parse cache. Re-parsed when the document string changes - by an edit here, by a
+        // paste, or by anything else touching the component.
+        private string _parsedFrom;
+        private BpJsonNode _root;
+        private string _parseError;
+        private bool _rawView;
+        private readonly HashSet<string> _expanded = new HashSet<string>();
+
         private void DrawDocumentMode(SerializedProperty json)
         {
-            EditorGUILayout.HelpBox(
-                "Paste a document produced by BluePrinceAPI's FSM exporter. The text is " +
-                "carried into the bundle verbatim - nothing here reformats it.",
-                MessageType.None);
+            // READ AND WRITE THROUGH THE SerializedProperty, never the field.
+            //
+            // OnInspectorGUI calls serializedObject.Update() first and ApplyModifiedProperties()
+            // last. Assigning f.Json directly in between puts the change outside that cache,
+            // and Apply then writes the STALE cached string back over it - the edit appears
+            // to work, survives one repaint, and vanishes. Going through the property also
+            // gets Undo for free, so the manual RecordObject/SetDirty is unnecessary.
+            var src = json.stringValue ?? "";
 
-            EditorGUILayout.PropertyField(json, new GUIContent("Document (JSON)"));
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField("Document", src.Length.ToString("N0") + " characters");
+                _rawView = GUILayout.Toggle(_rawView, "Raw text", EditorStyles.miniButton,
+                                            GUILayout.Width(70));
+            }
 
-            // The FSM's name lives in the document in this mode, so showing the component's
-            // would be a second answer to the same question - and the one that loses.
-            var f = (BpFsm)target;
-            if (!string.IsNullOrEmpty(f.Json))
-                EditorGUILayout.LabelField(
-                    " ", f.Json.Length.ToString("N0") + " characters", EditorStyles.miniLabel);
+            if (_rawView)
+            {
+                // The escape hatch, and the only way to PASTE a document. The tree can edit
+                // values but cannot add or remove keys, so raw text stays reachable.
+                EditorGUILayout.HelpBox(
+                    "Paste a document produced by BluePrinceAPI's FSM exporter. The text is " +
+                    "carried into the bundle verbatim - nothing here reformats it.",
+                    MessageType.None);
+                EditorGUILayout.PropertyField(json, new GUIContent(" "));
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(src))
+            {
+                EditorGUILayout.HelpBox(
+                    "No document yet. Switch to Raw text and paste one, or tick Use FSM Template.",
+                    MessageType.Info);
+                return;
+            }
+
+            if (!ReferenceEquals(_parsedFrom, src) && _parsedFrom != src)
+            {
+                _root = BpJson.Parse(src, out _parseError);
+                _parsedFrom = src;
+                _expanded.Clear();
+            }
+
+            if (_root == null)
+            {
+                EditorGUILayout.HelpBox(
+                    "This document is not valid JSON, so it cannot be shown as a tree:\n\n" +
+                    _parseError + "\n\nSwitch to Raw text to repair it.",
+                    MessageType.Error);
+                return;
+            }
+
+            BpFsmTreeGUI.Draw(src, _root, _expanded);
+
+            if (BpFsmTreeGUI.Changed && BpFsmTreeGUI.Result != null)
+            {
+                json.stringValue = BpFsmTreeGUI.Result;
+
+                // Spans move once text is spliced, so the tree is rebuilt rather than
+                // patched. Cheap enough at these sizes, and it cannot drift.
+                _root = BpJson.Parse(BpFsmTreeGUI.Result, out _parseError);
+                _parsedFrom = BpFsmTreeGUI.Result;
+            }
         }
     }
 }
