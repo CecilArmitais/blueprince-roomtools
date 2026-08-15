@@ -127,6 +127,10 @@ namespace BluePrince.RoomTools.Editor
         private bool _rawView;
         private readonly HashSet<string> _expanded = new HashSet<string>();
 
+        /// <summary>References the document does not declare, recomputed whenever it is
+        /// parsed. Null until the first parse.</summary>
+        private List<string> _dangling;
+
         private void DrawDocumentMode(SerializedProperty json)
         {
             // READ AND WRITE THROUGH THE SerializedProperty, never the field.
@@ -170,6 +174,7 @@ namespace BluePrince.RoomTools.Editor
                 _root = BpJson.Parse(src, out _parseError);
                 _parsedFrom = src;
                 _expanded.Clear();
+                _dangling = BpFsmTreeGUI.FindDangling(src, _root);
             }
 
             if (_root == null)
@@ -179,6 +184,20 @@ namespace BluePrince.RoomTools.Editor
                     _parseError + "\n\nSwitch to Raw text to repair it.",
                     MessageType.Error);
                 return;
+            }
+
+            // DRAWN, NOT LOGGED. A dangling reference is a property of the document as it
+            // stands, so it appears while the document says so and goes when it does not -
+            // including on undo. A console warning cannot do that: it records that
+            // something once happened, and undoing the edit cannot unsay it.
+            if (_dangling != null && _dangling.Count > 0)
+            {
+                EditorGUILayout.HelpBox(
+                    _dangling.Count + " reference(s) name something this document does not " +
+                    "declare:\n  " + string.Join("\n  ", _dangling.ToArray()) +
+                    "\n\nThis is legal - the game itself ships transitions like it - and " +
+                    "nothing was changed for you. Fix it only if it was not deliberate.",
+                    MessageType.Warning);
             }
 
             BpFsmTreeGUI.Draw(src, _root, _expanded);
@@ -191,6 +210,7 @@ namespace BluePrince.RoomTools.Editor
                 // patched. Cheap enough at these sizes, and it cannot drift.
                 _root = BpJson.Parse(BpFsmTreeGUI.Result, out _parseError);
                 _parsedFrom = BpFsmTreeGUI.Result;
+                _dangling = BpFsmTreeGUI.FindDangling(BpFsmTreeGUI.Result, _root);
             }
         }
     }

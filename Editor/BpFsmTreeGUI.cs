@@ -42,9 +42,20 @@ namespace BluePrince.RoomTools.Editor
         /// <summary>The whole document, edits applied. Only meaningful when Changed.</summary>
         public static string Result;
 
-        /// <summary>Whether this pass changed MEMBERSHIP rather than only values, which
-        /// is what makes a reference check worth running.</summary>
-        private static bool _structural;
+        /// <summary>
+        /// An insert queued by a menu callback since the last pass.
+        ///
+        /// GENERIC MENU CALLBACKS FIRE AFTER Draw HAS RETURNED. Removal works from a
+        /// button because a button reports its click during the pass, while the caller
+        /// is still reading <see cref="Changed"/>; a menu selection arrives on a later
+        /// editor event, when nobody is. So the callback records the insert on the tree
+        /// - which is still the same tree, since nothing re-parsed it - and leaves this
+        /// flag for the next pass to notice.
+        ///
+        /// The first version set Changed directly in the callback and did nothing at
+        /// all: the flag went up and back down between two reads of it.
+        /// </summary>
+        private static bool _queued;
 
         private const int MaxDepth = 40;
 
@@ -86,8 +97,15 @@ namespace BluePrince.RoomTools.Editor
         {
             Changed = false;
             Result = null;
-            _structural = false;
             if (root == null) return;
+
+            // Pick up anything a menu callback queued since the last pass. The edit is
+            // already on the tree; all this does is get it written.
+            if (_queued)
+            {
+                _queued = false;
+                Changed = true;
+            }
 
             // Built once per pass: a transition list would otherwise rebuild the state
             // names for every row.
@@ -101,38 +119,33 @@ namespace BluePrince.RoomTools.Editor
             if (!Changed) return;
 
             Result = BpJson.Write(src, root);
-            if (_structural) ReportDangling(Result);
         }
 
         /// <summary>
-        /// Name every reference that now resolves to nothing, after a removal.
+        /// Every reference in this document that names something it does not declare.
         ///
         /// REPORTS, NEVER REPAIRS. A dangling `toState` is legal — the game ships 1774 of
-        /// them — so refusing the delete or silently rewriting the other end would both
-        /// be wrong. The author is told and decides. This is the same position the value
-        /// dropdowns already take, where an unmatched name is shown and kept rather than
-        /// replaced.
+        /// them — so refusing an edit or silently rewriting the other end would both be
+        /// wrong. The author is told and decides. Same position the value dropdowns take,
+        /// where an unmatched name is shown and kept rather than replaced.
+        ///
+        /// A PROPERTY OF THE DOCUMENT, not an event. It is recomputed from whatever the
+        /// document currently says, so undoing the edit that caused one clears it — which
+        /// a console warning cannot do, having already been logged. That is why this
+        /// returns a list for the inspector to draw rather than calling Debug.LogWarning.
         /// </summary>
-        private static void ReportDangling(string json)
+        public static List<string> FindDangling(string json, BpJsonNode root)
         {
-            string err;
-            var root = BpJson.Parse(json, out err);
-            if (root == null) return;                 // the caller reports the parse error
-
             var dangling = new List<string>();
+            if (root == null) return dangling;
+
             foreach (var pair in Choices)
             {
                 var declared = new List<string>(NamesIn(json, root.Get(pair.Value)));
+                if (declared.Count == 0) continue;    // nothing declared, nothing to judge
                 Scan(json, root, pair.Key, declared, dangling);
             }
-
-            if (dangling.Count == 0) return;
-            Debug.LogWarning(
-                "[RoomTools] after that edit, " + dangling.Count +
-                " reference(s) name something this document no longer declares: " +
-                string.Join(", ", dangling.ToArray()) +
-                ". That is legal and was not changed for you — the game itself ships " +
-                "transitions like it — but if it was not deliberate, fix it now.");
+            return dangling;
         }
 
         /// <summary>Collect every value of <paramref name="key"/> not in <paramref name="declared"/>.</summary>
@@ -227,6 +240,18 @@ namespace BluePrince.RoomTools.Editor
         {
             if (parent == null || index < 0) return false;
 
+            // OBJECT MEMBERS ARE NOT REMOVABLE HERE, because they are not re-addable
+            // here: adding one needs a key, and the tree cannot rename a key. Offering
+            // a delete with no way back strands the author in the Raw text box - and at
+            // the document root it strands them somewhere worse, because a freshly
+            // exported FSM has exactly ten root keys, always, with no legitimate reason
+            // to drop one. Removing `startState` does not even fail: the import
+            // succeeds and the machine never runs.
+            //
+            // Arrays are the whole of Phase 2. Objects get add and remove together,
+            // once keys are editable.
+            if (parent.Kind == BpJsonKind.Object) return false;
+
             var hit = GUILayout.Button(
                 new GUIContent("−", "Remove this entry"),
                 EditorStyles.miniButton, GUILayout.Width(22));
@@ -234,7 +259,6 @@ namespace BluePrince.RoomTools.Editor
 
             parent.RemoveAt(index);
             Changed = true;
-            _structural = true;
             return true;
         }
 
@@ -274,9 +298,15 @@ namespace BluePrince.RoomTools.Editor
         {
             menu.AddItem(new GUIContent(label), false, () =>
             {
+                // Runs LATER than the pass that opened the menu - see _queued. Setting
+                // Changed here would be setting it after it was last read and before it
+                // is next reset, which is to say never.
                 target.Insert(at, raw);
-                Changed = true;
-                _structural = true;
+                _queued = true;
+
+                // And ask for the repaint that will notice it, rather than waiting for
+                // the next mouse move over the inspector.
+                if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
             });
         }
 
