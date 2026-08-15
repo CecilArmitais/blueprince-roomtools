@@ -267,9 +267,22 @@ namespace BluePrince.RoomTools.Editor
         }
 
         /// <summary>
-        /// The "+" under an array, offering the JSON shapes rather than anything schema-
-        /// aware. What a `states` entry should look like is Phase 3's job; this only has
-        /// to make the array growable at all.
+        /// The "+" under an array.
+        ///
+        /// A RECOGNISED ARRAY OFFERS ONLY ITS OWN SHAPE. Every array this format defines
+        /// holds exactly one kind of element - measured over 120 live FSMs: 1083 states,
+        /// 802 events, 571 variables, 1402 transitions, 3353 actions and 999 array-param
+        /// `items`, of which zero were anything but an object carrying its identifying
+        /// key. That is not luck; every writer in FsmExport opens `j.Obj()` per element
+        /// unconditionally.
+        ///
+        /// So the raw JSON shapes are offered ONLY for an array key we do not recognise -
+        /// a hand-authored file, or a schema newer than this editor. On a known array they
+        /// could not build anything valid, and on three of them they built something
+        /// silently BROKEN: FsmImport guards `events` and `variables` (a malformed entry is
+        /// dropped) but not `states` or either transition list, where a non-object becomes
+        /// a real FsmState with a null Name, or a real FsmTransition with no event. Both
+        /// are added to the array and both import without complaint.
         /// </summary>
         private static void AddRow(string src, BpJsonNode array, string arrayKey)
         {
@@ -280,49 +293,62 @@ namespace BluePrince.RoomTools.Editor
             // drop from, which a menu button does not.
             if (arrayKey == "actions") { ActionRow(array); return; }
 
+            // ONE SHAPE MEANS NO MENU. Four of the five recognised keys have a single
+            // variant, and a GenericMenu holding one item is a click that asks a question
+            // with one answer. Only `variables` (nine value types) still needs to ask.
+            var single = variants != null && variants.Length == 1;
+            var noun    = BpFsmTemplates.Noun(arrayKey);
+            var caption = variants != null ? "add a " + noun : "add an entry";
+
             EditorGUILayout.BeginHorizontal();
             GUILayout.Space(EditorGUI.indentLevel * 15f);
 
-            if (GUILayout.Button(new GUIContent("+", "Add an entry"),
+            if (GUILayout.Button(new GUIContent("+", caption),
                                  EditorStyles.miniButton, GUILayout.Width(22)))
             {
                 var target = array;                    // captured for the menu callbacks
                 var at = array.Children == null ? 0 : array.Children.Count;
-                var menu = new GenericMenu();
 
-                // THE SHAPED ENTRY FIRST, because it is what an author wants nine times
-                // in ten. The raw shapes stay below it: a template is a starting point,
-                // never a gate, so nothing here forecloses building an entry by hand.
-                if (variants != null)
+                if (single)
                 {
-                    var noun = BpFsmTemplates.Noun(arrayKey);
-                    var taken = new List<string>(NamesIn(src, array));
-                    foreach (var variant in variants)
-                    {
-                        var v = variant;               // captured per iteration
-                        var label = v.Length == 0 ? "New " + noun : "New " + noun + "/" + v;
-                        menu.AddItem(new GUIContent(label), false, () =>
-                        {
-                            target.Insert(at, BpFsmTemplates.Build(arrayKey, v, taken));
-                            Queue();
-                        });
-                    }
-                    menu.AddSeparator("");
+                    // Direct, so it needs no Queue() - we are inside the Draw pass that
+                    // reads Changed, unlike a menu callback, which fires after it returns.
+                    target.Insert(at, BpFsmTemplates.Build(arrayKey, variants[0],
+                                                           new List<string>(NamesIn(src, array))));
+                    Changed = true;
                 }
-
-                AddItem(menu, target, at, "object", "{}");
-                AddItem(menu, target, at, "array",  "[]");
-                AddItem(menu, target, at, "string", "\"\"");
-                AddItem(menu, target, at, "number", "0");
-                AddItem(menu, target, at, "true",   "true");
-                AddItem(menu, target, at, "false",  "false");
-                AddItem(menu, target, at, "null",   "null");
-                menu.ShowAsContext();
+                else
+                {
+                    var menu = new GenericMenu();
+                    if (variants != null)
+                    {
+                        var taken = new List<string>(NamesIn(src, array));
+                        foreach (var variant in variants)
+                        {
+                            var v = variant;           // captured per iteration
+                            menu.AddItem(new GUIContent(v), false, () =>
+                            {
+                                target.Insert(at, BpFsmTemplates.Build(arrayKey, v, taken));
+                                Queue();
+                            });
+                        }
+                    }
+                    else
+                    {
+                        // Unrecognised key: no shape to offer, so offer all of them.
+                        AddItem(menu, target, at, "object", "{}");
+                        AddItem(menu, target, at, "array",  "[]");
+                        AddItem(menu, target, at, "string", "\"\"");
+                        AddItem(menu, target, at, "number", "0");
+                        AddItem(menu, target, at, "true",   "true");
+                        AddItem(menu, target, at, "false",  "false");
+                        AddItem(menu, target, at, "null",   "null");
+                    }
+                    menu.ShowAsContext();
+                }
             }
 
-            GUILayout.Label(variants != null ? "add a " + BpFsmTemplates.Noun(arrayKey)
-                                             : "add an entry",
-                            EditorStyles.miniLabel);
+            GUILayout.Label(caption, EditorStyles.miniLabel);
             GUILayout.FlexibleSpace();
             EditorGUILayout.EndHorizontal();
         }
