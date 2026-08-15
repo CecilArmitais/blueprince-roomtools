@@ -42,6 +42,10 @@ namespace BluePrince.RoomTools.Editor
         /// <summary>The whole document, edits applied. Only meaningful when Changed.</summary>
         public static string Result;
 
+        /// <summary>Whether this pass changed MEMBERSHIP rather than only values, which
+        /// is what makes a reference check worth running.</summary>
+        private static bool _structural;
+
         private const int MaxDepth = 40;
 
         /// <summary>
@@ -82,6 +86,7 @@ namespace BluePrince.RoomTools.Editor
         {
             Changed = false;
             Result = null;
+            _structural = false;
             if (root == null) return;
 
             // Built once per pass: a transition list would otherwise rebuild the state
@@ -91,9 +96,62 @@ namespace BluePrince.RoomTools.Editor
                 if (!_choiceCache.ContainsKey(pair.Value))
                     _choiceCache[pair.Value] = NamesIn(src, root.Get(pair.Value));
 
-            DrawNode(src, root, "$", "document", expanded, 0);
+            DrawNode(src, root, "$", "document", expanded, 0, null, -1);
 
-            if (Changed) Result = BpJson.Write(src, root);
+            if (!Changed) return;
+
+            Result = BpJson.Write(src, root);
+            if (_structural) ReportDangling(Result);
+        }
+
+        /// <summary>
+        /// Name every reference that now resolves to nothing, after a removal.
+        ///
+        /// REPORTS, NEVER REPAIRS. A dangling `toState` is legal — the game ships 1774 of
+        /// them — so refusing the delete or silently rewriting the other end would both
+        /// be wrong. The author is told and decides. This is the same position the value
+        /// dropdowns already take, where an unmatched name is shown and kept rather than
+        /// replaced.
+        /// </summary>
+        private static void ReportDangling(string json)
+        {
+            string err;
+            var root = BpJson.Parse(json, out err);
+            if (root == null) return;                 // the caller reports the parse error
+
+            var dangling = new List<string>();
+            foreach (var pair in Choices)
+            {
+                var declared = new List<string>(NamesIn(json, root.Get(pair.Value)));
+                Scan(json, root, pair.Key, declared, dangling);
+            }
+
+            if (dangling.Count == 0) return;
+            Debug.LogWarning(
+                "[RoomTools] after that edit, " + dangling.Count +
+                " reference(s) name something this document no longer declares: " +
+                string.Join(", ", dangling.ToArray()) +
+                ". That is legal and was not changed for you — the game itself ships " +
+                "transitions like it — but if it was not deliberate, fix it now.");
+        }
+
+        /// <summary>Collect every value of <paramref name="key"/> not in <paramref name="declared"/>.</summary>
+        private static void Scan(string src, BpJsonNode n, string key,
+                                 List<string> declared, List<string> into)
+        {
+            if (n == null || n.Children == null) return;
+
+            for (var i = 0; i < n.Children.Count; i++)
+            {
+                var c = n.Children[i];
+                if (n.Keys != null && n.Keys[i] == key && c.Kind == BpJsonKind.String)
+                {
+                    var v = BpJson.Unquote(c.Raw(src));
+                    if (v.Length > 0 && !declared.Contains(v) && !into.Contains(key + " '" + v + "'"))
+                        into.Add(key + " '" + v + "'");
+                }
+                Scan(src, c, key, declared, into);
+            }
         }
 
         /// <summary>The `name` of every object in an array, for a dropdown.</summary>
@@ -114,12 +172,13 @@ namespace BluePrince.RoomTools.Editor
         }
 
         private static void DrawNode(string src, BpJsonNode n, string path, string label,
-                                     HashSet<string> expanded, int depth)
+                                     HashSet<string> expanded, int depth,
+                                     BpJsonNode parent, int index)
         {
             if (n == null) return;
             if (depth > MaxDepth) { EditorGUILayout.LabelField(label, "… too deep to draw"); return; }
 
-            if (n.IsLeaf) { DrawLeaf(src, n, label); return; }
+            if (n.IsLeaf) { DrawLeaf(src, n, label, parent, index); return; }
 
             var isObject = n.Kind == BpJsonKind.Object;
             var count = n.Children == null ? 0 : n.Children.Count;
@@ -128,12 +187,18 @@ namespace BluePrince.RoomTools.Editor
                 : (count == 1 ? "1 item" : count + " items");
 
             var open = expanded.Contains(path);
+
+            EditorGUILayout.BeginHorizontal();
             var nowOpen = EditorGUILayout.Foldout(open, label + "   (" + summary + ")", true);
+            var removed = RemoveButton(parent, index);
+            EditorGUILayout.EndHorizontal();
+
+            if (removed) return;
             if (nowOpen != open)
             {
                 if (nowOpen) expanded.Add(path); else expanded.Remove(path);
             }
-            if (!nowOpen || count == 0) return;
+            if (!nowOpen) return;
 
             EditorGUI.indentLevel++;
             for (var i = 0; i < count; i++)
@@ -141,9 +206,78 @@ namespace BluePrince.RoomTools.Editor
                 var child = n.Children[i];
                 var childLabel = isObject ? n.Keys[i] : "[" + i + "]" + Preview(src, child);
                 var childPath = path + "/" + (isObject ? n.Keys[i] : i.ToString());
-                DrawNode(src, child, childPath, childLabel, expanded, depth + 1);
+                DrawNode(src, child, childPath, childLabel, expanded, depth + 1, n, i);
             }
+
+            // ADDING IS ARRAYS ONLY, and the button is at the bottom because that is
+            // where an append lands. An object member would need a key the tree cannot
+            // then rename, which is a worse thing to offer than nothing.
+            if (!isObject) AddRow(n);
+
             EditorGUI.indentLevel--;
+        }
+
+        /// <summary>
+        /// A "−" that queues <paramref name="index"/> for removal from
+        /// <paramref name="parent"/>, or nothing at all when there is no parent to
+        /// remove from. Returns true when it was clicked, so the caller can stop drawing
+        /// a row that is on its way out.
+        /// </summary>
+        private static bool RemoveButton(BpJsonNode parent, int index)
+        {
+            if (parent == null || index < 0) return false;
+
+            var hit = GUILayout.Button(
+                new GUIContent("−", "Remove this entry"),
+                EditorStyles.miniButton, GUILayout.Width(22));
+            if (!hit) return false;
+
+            parent.RemoveAt(index);
+            Changed = true;
+            _structural = true;
+            return true;
+        }
+
+        /// <summary>
+        /// The "+" under an array, offering the JSON shapes rather than anything schema-
+        /// aware. What a `states` entry should look like is Phase 3's job; this only has
+        /// to make the array growable at all.
+        /// </summary>
+        private static void AddRow(BpJsonNode array)
+        {
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.Space(EditorGUI.indentLevel * 15f);
+
+            if (GUILayout.Button(new GUIContent("+", "Add an entry"),
+                                 EditorStyles.miniButton, GUILayout.Width(22)))
+            {
+                var target = array;                    // captured for the menu callbacks
+                var at = array.Children == null ? 0 : array.Children.Count;
+                var menu = new GenericMenu();
+                AddItem(menu, target, at, "object", "{}");
+                AddItem(menu, target, at, "array",  "[]");
+                AddItem(menu, target, at, "string", "\"\"");
+                AddItem(menu, target, at, "number", "0");
+                AddItem(menu, target, at, "true",   "true");
+                AddItem(menu, target, at, "false",  "false");
+                AddItem(menu, target, at, "null",   "null");
+                menu.ShowAsContext();
+            }
+
+            GUILayout.Label("add an entry", EditorStyles.miniLabel);
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
+        }
+
+        private static void AddItem(GenericMenu menu, BpJsonNode target, int at,
+                                    string label, string raw)
+        {
+            menu.AddItem(new GUIContent(label), false, () =>
+            {
+                target.Insert(at, raw);
+                Changed = true;
+                _structural = true;
+            });
         }
 
         /// <summary>
@@ -176,15 +310,19 @@ namespace BluePrince.RoomTools.Editor
             return "";
         }
 
-        private static void DrawLeaf(string src, BpJsonNode n, string label)
+        private static void DrawLeaf(string src, BpJsonNode n, string label,
+                                     BpJsonNode parent, int index)
         {
             var raw = n.Edit ?? n.Raw(src);
 
             if (n.Kind == BpJsonKind.Bool)
             {
+                EditorGUILayout.BeginHorizontal();
                 var was = raw == "true";
                 var now = EditorGUILayout.Toggle(label, was);
-                if (now != was) { n.Edit = now ? "true" : "false"; Changed = true; }
+                var gone = RemoveButton(parent, index);
+                EditorGUILayout.EndHorizontal();
+                if (!gone && now != was) { n.Edit = now ? "true" : "false"; Changed = true; }
                 return;
             }
 
@@ -193,7 +331,10 @@ namespace BluePrince.RoomTools.Editor
                 // Shown, never silently filled in. `null` and ABSENT are different states in
                 // this format and an editor that quietly turned one into the other would
                 // destroy the distinction the format exists to carry.
+                EditorGUILayout.BeginHorizontal();
                 EditorGUILayout.LabelField(label, "null");
+                RemoveButton(parent, index);
+                EditorGUILayout.EndHorizontal();
                 return;
             }
 
@@ -201,7 +342,12 @@ namespace BluePrince.RoomTools.Editor
             {
                 // A TEXT field, not a FloatField: 7.2500 must stay 7.2500, and a float
                 // control would reformat it on sight.
+                EditorGUILayout.BeginHorizontal();
                 var now = EditorGUILayout.DelayedTextField(label, raw);
+                var gone = RemoveButton(parent, index);
+                EditorGUILayout.EndHorizontal();
+                if (gone) return;
+
                 if (now != raw)
                 {
                     double parsed;
@@ -218,13 +364,28 @@ namespace BluePrince.RoomTools.Editor
             var text = BpJson.Unquote(raw);
 
             string declaringArray;
-            if (Choices.TryGetValue(label, out declaringArray) && DrawChoice(n, label, text, declaringArray))
-                return;
+            if (Choices.TryGetValue(label, out declaringArray))
+            {
+                EditorGUILayout.BeginHorizontal();
+                var drew = DrawChoice(n, label, text, declaringArray);
+                var gone = RemoveButton(parent, index);
+                EditorGUILayout.EndHorizontal();
+                if (drew || gone) return;
+            }
 
             // WRAPPED, always. These hold state names, event names, full action type names
             // and prose descriptions, and a single-line field turns anything long into a
             // horizontal scroll the author has to drag through to read.
+            //
+            // The remove button rides the LABEL row rather than the field: the field is
+            // as tall as its content, and a button stretched down the side of a
+            // paragraph reads as belonging to the paragraph rather than the entry.
+            EditorGUILayout.BeginHorizontal();
             EditorGUILayout.LabelField(label);
+            var removed = RemoveButton(parent, index);
+            EditorGUILayout.EndHorizontal();
+            if (removed) return;
+
             EditorGUI.indentLevel++;
             var height = Mathf.Clamp(Wrapped.CalcHeight(new GUIContent(text),
                                      EditorGUIUtility.currentViewWidth - 60f), 18f, 220f);
