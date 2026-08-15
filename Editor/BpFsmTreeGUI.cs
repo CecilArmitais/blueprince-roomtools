@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEditor;
+using UnityEditor.IMGUI.Controls;
 using UnityEngine;
 
 namespace BluePrince.RoomTools.Editor
@@ -274,6 +275,11 @@ namespace BluePrince.RoomTools.Editor
         {
             var variants = BpFsmTemplates.Variants(arrayKey);
 
+            // ACTIONS GET A PICKER, not a template: their fields follow from a type, and
+            // there are 354 of those. Drawn as its own row because it needs a Rect to
+            // drop from, which a menu button does not.
+            if (arrayKey == "actions") { ActionRow(array); return; }
+
             EditorGUILayout.BeginHorizontal();
             GUILayout.Space(EditorGUI.indentLevel * 15f);
 
@@ -329,6 +335,82 @@ namespace BluePrince.RoomTools.Editor
                 target.Insert(at, raw);
                 Queue();
             });
+        }
+
+        /// <summary>
+        /// The "+ action" row: a catalogue-backed picker rather than a shape menu.
+        ///
+        /// Degrades to a plain empty action when the catalogue cannot be read, because a
+        /// missing catalogue should cost an author its convenience, not the ability to
+        /// add an action at all.
+        /// </summary>
+        private static void ActionRow(BpJsonNode array)
+        {
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.Space(EditorGUI.indentLevel * 15f);
+
+            var rect = GUILayoutUtility.GetRect(new GUIContent("+"), EditorStyles.miniButton,
+                                                GUILayout.Width(22));
+            if (GUI.Button(rect, new GUIContent("+", "Add an action"), EditorStyles.miniButton))
+            {
+                var target = array;
+                var at = array.Children == null ? 0 : array.Children.Count;
+
+                if (EnsureCatalogue())
+                {
+                    if (_pickerState == null) _pickerState = new AdvancedDropdownState();
+                    new BpFsmActionPicker(_pickerState, full =>
+                    {
+                        target.Insert(at, BpFsmActions.Build(full));
+                        Queue();
+                    }).Show(rect);
+                }
+                else
+                {
+                    // No catalogue: the type is the one field the importer insists on, so
+                    // an empty one is left for the author to type rather than guessed.
+                    target.Insert(at, "{ \"type\": \"\", \"enabled\": true, \"params\": {} }");
+                    Queue();
+                }
+            }
+
+            GUILayout.Label(BpFsmActions.Ready
+                                ? "add an action  (" + BpFsmActions.All.Count + " types)"
+                                : "add an action  (catalogue not loaded)",
+                            EditorStyles.miniLabel);
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
+        }
+
+        private static AdvancedDropdownState _pickerState;
+        private static bool _catalogueTried;
+
+        /// <summary>
+        /// Load the catalogue once per domain. A failure is reported once and then
+        /// remembered, so a missing file does not log on every repaint.
+        /// </summary>
+        private static bool EnsureCatalogue()
+        {
+            if (BpFsmActions.Ready) return true;
+            if (_catalogueTried) return false;
+            _catalogueTried = true;
+
+            foreach (var guid in AssetDatabase.FindAssets("fsm-catalogue"))
+            {
+                var path = AssetDatabase.GUIDToAssetPath(guid);
+                var text = AssetDatabase.LoadAssetAtPath<TextAsset>(path);
+                if (text == null) continue;
+
+                string error;
+                if (BpFsmActions.Load(text.text, out error)) return true;
+                Debug.LogWarning("[RoomTools] " + path + " could not be read as an action " +
+                                 "catalogue: " + error);
+            }
+
+            Debug.LogWarning("[RoomTools] no fsm-catalogue.json found, so the action picker " +
+                             "cannot offer types. Adding an action still works; you type the " +
+                             "type name yourself.");
+            return false;
         }
 
         /// <summary>

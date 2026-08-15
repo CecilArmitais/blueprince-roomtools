@@ -1,0 +1,263 @@
+using System.Collections.Generic;
+
+namespace BluePrince.RoomTools.Editor
+{
+    /// <summary>One action type, as the catalogue records it.</summary>
+    public sealed class BpActionType
+    {
+        public string FullName;      // HutongGames.PlayMaker.Actions.SendEvent
+        public string ShortName;     // SendEvent
+        public int Uses;             // occurrences measured across the game
+        public List<string> FieldNames = new List<string>();
+        public List<string> FieldTypes = new List<string>();
+    }
+
+    /// <summary>
+    /// The action catalogue, and what a new action of a given type looks like.
+    ///
+    /// ── WHY A PICKER RATHER THAN A TEMPLATE ──────────────────────────────────────
+    ///
+    /// Every other array has one entry shape. An action's fields follow from its TYPE,
+    /// and there are 354 of them, so the type has to be chosen before anything can be
+    /// built. `fsm-catalogue.json` already carries all of it - the field list per type
+    /// and a `uses` count measured across the game - which is why the list can be
+    /// ordered by what people actually use rather than alphabetically.
+    ///
+    /// ── EVERY FIELD IS EMITTED, NOT JUST THE REQUIRED ONES ───────────────────────
+    ///
+    /// The tree cannot add a key to an object, so a field left out of a new action is a
+    /// field the author cannot reach without the Raw text box. The median action carries
+    /// six, so writing all of them costs little and strands nobody. 443 of the 1976 are
+    /// marked required; that flag is not used here for the same reason.
+    ///
+    /// ── DEGRADES HONESTLY ────────────────────────────────────────────────────────
+    ///
+    /// A field whose type this does not know is written `{"kind": ..., "absent": true}`,
+    /// which the format already means: the wrapper object is missing, so the importer
+    /// leaves whatever the action constructed itself. That covers FsmVar, FsmArray,
+    /// FsmProperty and friends - about 5% of fields - where a guessed structure would be
+    /// worse than none, since a wrong one imports cleanly and misbehaves.
+    ///
+    /// ── NO UnityEngine DEPENDENCY ────────────────────────────────────────────────
+    ///
+    /// Same reason as BpJson and BpFsmTemplates: testable outside the editor, and the
+    /// failure mode is silent. FsmImport reports an unknown FIELD, but a field written
+    /// with the wrong KIND or shape is read as best it can be and the action misbehaves
+    /// in play.
+    /// </summary>
+    public static class BpFsmActions
+    {
+        private static readonly List<BpActionType> _types = new List<BpActionType>();
+        private static readonly Dictionary<string, BpActionType> _byName =
+            new Dictionary<string, BpActionType>();
+
+        /// <summary>Whether <see cref="Load"/> has succeeded.</summary>
+        public static bool Ready { get { return _types.Count > 0; } }
+
+        /// <summary>Every known type, most-used first. Empty until loaded.</summary>
+        public static List<BpActionType> All { get { return _types; } }
+
+        /// <summary>
+        /// Parse the catalogue. Returns false and explains rather than throwing - a
+        /// missing or malformed catalogue should degrade the picker, not the inspector.
+        /// </summary>
+        public static bool Load(string catalogueJson, out string error)
+        {
+            _types.Clear();
+            _byName.Clear();
+
+            var root = BpJson.Parse(catalogueJson, out error);
+            if (root == null) return false;
+
+            var actions = root.Get("actions");
+            if (actions == null || actions.Keys == null)
+            { error = "no 'actions' object in the catalogue"; return false; }
+
+            for (var i = 0; i < actions.Keys.Count; i++)
+            {
+                var full = actions.Keys[i];
+                var entry = actions.Children[i];
+
+                var t = new BpActionType { FullName = full };
+                var dot = full.LastIndexOf('.');
+                t.ShortName = dot >= 0 && dot < full.Length - 1 ? full.Substring(dot + 1) : full;
+
+                var uses = entry.Get("uses");
+                if (uses != null) int.TryParse(uses.Raw(catalogueJson), out t.Uses);
+
+                var fields = entry.Get("fields");
+                if (fields != null && fields.Children != null)
+                    for (var f = 0; f < fields.Children.Count; f++)
+                    {
+                        var fld = fields.Children[f];
+                        var n = fld.Get("name");
+                        var ty = fld.Get("type");
+                        if (n == null || ty == null) continue;
+                        t.FieldNames.Add(BpJson.Unquote(n.Raw(catalogueJson)));
+                        t.FieldTypes.Add(BpJson.Unquote(ty.Raw(catalogueJson)));
+                    }
+
+                _types.Add(t);
+                _byName[full] = t;
+            }
+
+            _types.Sort((a, b) => b.Uses.CompareTo(a.Uses));
+            error = null;
+            return true;
+        }
+
+        /// <summary>
+        /// One new action of <paramref name="fullName"/>, as raw JSON.
+        ///
+        /// Shape and per-kind bodies are transcribed from FsmExport's WriteAction and
+        /// WriteWrapperBody, which define the format.
+        /// </summary>
+        public static string Build(string fullName)
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.Append("{ \"type\": ").Append(BpJson.Quote(fullName));
+            sb.Append(", \"enabled\": true, \"params\": {");
+
+            BpActionType t;
+            if (_byName.TryGetValue(fullName, out t))
+                for (var i = 0; i < t.FieldNames.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append(' ').Append(BpJson.Quote(t.FieldNames[i])).Append(": ");
+                    sb.Append(Param(t.FieldTypes[i]));
+                }
+
+            sb.Append(t != null && t.FieldNames.Count > 0 ? " } }" : "} }");
+            return sb.ToString();
+        }
+
+        /// <summary>One parameter at its resting value, shaped by its declared type.</summary>
+        private static string Param(string declaredType)
+        {
+            // An array field carries its elements rather than a value; an empty one is
+            // legal and is what a new action should have.
+            if (declaredType != null && declaredType.EndsWith("[]"))
+            {
+                var element = declaredType.Substring(0, declaredType.Length - 2);
+                return "{ \"kind\": " + BpJson.Quote(Kind(element))
+                     + ", \"array\": true, \"items\": [] }";
+            }
+
+            var kind = Kind(declaredType);
+            var body = Body(kind);
+            return body == null
+                ? "{ \"kind\": " + BpJson.Quote(kind) + ", \"absent\": true }"
+                : "{ \"kind\": " + BpJson.Quote(kind) + ", " + body + " }";
+        }
+
+        /// <summary>
+        /// A declared type name mapped to its FsmParamKind, mirroring
+        /// FsmReflect.Classify - which classifies by TYPE NAME for the same reason this
+        /// does: field names are chosen per action and vary, the type decides the shape.
+        ///
+        /// Anything unrecognised becomes RawEnum when it looks like a bare enum, and
+        /// Unknown otherwise. Both are written absent, so a miss costs the author a
+        /// default rather than a broken action.
+        /// </summary>
+        private static string Kind(string declaredType)
+        {
+            switch (declaredType)
+            {
+                case "FsmInt":             return "FsmInt";
+                case "FsmFloat":           return "FsmFloat";
+                case "FsmBool":            return "FsmBool";
+                case "FsmString":          return "FsmString";
+                case "FsmVector2":         return "FsmVector2";
+                case "FsmVector3":         return "FsmVector3";
+                case "FsmColor":           return "FsmColor";
+                case "FsmRect":            return "FsmRect";
+                case "FsmQuaternion":      return "FsmQuaternion";
+                case "FsmEnum":            return "FsmEnum";
+                case "FsmGameObject":      return "FsmGameObject";
+                case "FsmObject":          return "FsmObject";
+                case "FsmMaterial":        return "FsmMaterial";
+                case "FsmTexture":         return "FsmTexture";
+                case "FsmOwnerDefault":    return "FsmOwnerDefault";
+                case "FsmEvent":           return "FsmEvent";
+                case "FsmEventTarget":     return "FsmEventTarget";
+                case "FsmVar":             return "FsmVar";
+                case "FsmArray":           return "FsmArray";
+                case "FsmProperty":        return "FsmProperty";
+                case "FsmTemplateControl": return "FsmTemplateControl";
+                case "FunctionCall":       return "FunctionCall";
+                case "LayoutOption":       return "LayoutOption";
+                case "FsmAnimationCurve":
+                case "AnimationCurve":     return "AnimationCurve";
+
+                case "Boolean":            return "RawBool";
+                case "Int32":              return "RawInt";
+                case "Single":             return "RawFloat";
+                case "String":             return "RawString";
+                case "Vector2":            return "RawVector2";
+                case "Vector3":            return "RawVector3";
+                case "Color":              return "RawColor";
+                case "Rect":               return "RawRect";
+                case "Quaternion":         return "RawQuaternion";
+            }
+
+            // Everything left in the catalogue that is not an Fsm* wrapper or a bare
+            // primitive is an enum declared on the action - Space, LoopType, EaseType,
+            // KeyCode and 40-odd others. They are written absent either way, so the kind
+            // is a label rather than a decision.
+            return "RawEnum";
+        }
+
+        /// <summary>
+        /// The body of a parameter at rest, or null when this kind has no shape worth
+        /// guessing and should be written absent.
+        /// </summary>
+        private static string Body(string kind)
+        {
+            switch (kind)
+            {
+                case "FsmInt":
+                case "FsmFloat":
+                case "RawInt":
+                case "RawFloat":        return "\"value\": 0";
+                case "FsmBool":
+                case "RawBool":         return "\"value\": false";
+                case "FsmString":
+                case "RawString":       return "\"value\": \"\"";
+
+                case "FsmVector2":
+                case "RawVector2":      return "\"x\": 0, \"y\": 0";
+                case "FsmVector3":
+                case "RawVector3":      return "\"x\": 0, \"y\": 0, \"z\": 0";
+                case "FsmColor":
+                case "RawColor":        return "\"r\": 0, \"g\": 0, \"b\": 0, \"a\": 1";
+                case "FsmRect":
+                case "RawRect":         return "\"x\": 0, \"y\": 0, \"w\": 0, \"h\": 0";
+                case "FsmQuaternion":
+                case "RawQuaternion":   return "\"x\": 0, \"y\": 0, \"z\": 0, \"w\": 1";
+
+                // An empty event name is a real resting state - the author picks one from
+                // the document's own events, which the tree already offers as a dropdown.
+                case "FsmEvent":        return "\"event\": \"\"";
+
+                // A null ref is a legitimately null value rather than a failure, and
+                // copyTo is always emitted and always null from the exporter.
+                case "FsmGameObject":
+                case "FsmObject":
+                case "FsmMaterial":
+                case "FsmTexture":
+                case "RawUnityObject":  return "\"ref\": null, \"copyTo\": null";
+
+                // The commonest field in the catalogue, 165 of 1976. Defaulting to the
+                // owner is both the usual authoring intent and the only option that needs
+                // no second value.
+                case "FsmOwnerDefault":
+                    return "\"ownerOption\": \"UseOwner\", \"ref\": null, \"copyTo\": null";
+            }
+
+            // FsmEnum needs a type this cannot know; FsmVar, FsmArray, FsmProperty,
+            // FsmEventTarget, FunctionCall, LayoutOption and AnimationCurve are nested
+            // structures where a guess imports cleanly and misbehaves.
+            return null;
+        }
+    }
+}
