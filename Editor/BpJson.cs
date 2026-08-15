@@ -22,6 +22,17 @@ namespace BluePrince.RoomTools.Editor
         /// <summary>Half-open span in the source: [Start, End).</summary>
         public int Start, End;
 
+        /// <summary>
+        /// Where this child's SLOT begins - the key's opening quote for an object
+        /// member, and <see cref="Start"/> for an array element or the root.
+        ///
+        /// The distinction is what lets one emitter serve both. An object's text
+        /// between two values is <c>, "nextKey": </c>, so treating it as a separator
+        /// would duplicate a key; measuring from the slot instead makes the separator
+        /// just the comma and whitespace in both shapes.
+        /// </summary>
+        public int SlotStart;
+
         /// <summary>Object keys, in source order. Null unless Kind is Object.</summary>
         public List<string> Keys;
 
@@ -34,7 +45,76 @@ namespace BluePrince.RoomTools.Editor
         /// </summary>
         public string Edit;
 
+        // Pending structural edits. Both are indices into Children AS IT WAS PARSED,
+        // so a caller can queue several without tracking how earlier ones shifted it.
+        private List<int> _insertAt;
+        private List<string> _insertText;
+        private List<int> _removed;
+
         public bool IsLeaf { get { return Kind != BpJsonKind.Object && Kind != BpJsonKind.Array; } }
+
+        /// <summary>Whether anything has been inserted into or removed from this container.</summary>
+        public bool HasStructuralEdits
+        {
+            get { return (_insertAt != null && _insertAt.Count > 0)
+                      || (_removed  != null && _removed.Count  > 0); }
+        }
+
+        /// <summary>
+        /// Queue a child to be inserted BEFORE the existing child at
+        /// <paramref name="index"/>; an index equal to the child count appends.
+        ///
+        /// <paramref name="rawJson"/> is emitted verbatim, so it must be well-formed
+        /// JSON - and for an OBJECT it must carry its own key, as
+        /// <c>"name": "value"</c>. Nothing here parses or validates it; the caller is
+        /// building text it already understands, and a template that produced junk
+        /// would fail the caller's own re-parse immediately.
+        /// </summary>
+        public void Insert(int index, string rawJson)
+        {
+            if (IsLeaf) throw new System.InvalidOperationException("cannot insert into a leaf");
+            var count = Children == null ? 0 : Children.Count;
+            if (index < 0 || index > count)
+                throw new System.ArgumentOutOfRangeException("index", index, "outside 0.." + count);
+
+            if (_insertAt == null) { _insertAt = new List<int>(); _insertText = new List<string>(); }
+            _insertAt.Add(index);
+            _insertText.Add(rawJson);
+        }
+
+        /// <summary>Queue the child at <paramref name="index"/> for removal. Removing
+        /// the same index twice is a no-op rather than an error.</summary>
+        public void RemoveAt(int index)
+        {
+            if (IsLeaf) throw new System.InvalidOperationException("cannot remove from a leaf");
+            var count = Children == null ? 0 : Children.Count;
+            if (index < 0 || index >= count)
+                throw new System.ArgumentOutOfRangeException("index", index, "outside 0.." + (count - 1));
+
+            if (_removed == null) _removed = new List<int>();
+            if (!_removed.Contains(index)) _removed.Add(index);
+        }
+
+        internal bool IsRemoved(int index)
+        {
+            return _removed != null && _removed.Contains(index);
+        }
+
+        /// <summary>Text queued to appear before child <paramref name="index"/>, in the
+        /// order it was queued. Empty when there is none.</summary>
+        internal List<string> InsertsBefore(int index)
+        {
+            var found = new List<string>();
+            if (_insertAt == null) return found;
+            for (var i = 0; i < _insertAt.Count; i++)
+                if (_insertAt[i] == index) found.Add(_insertText[i]);
+            return found;
+        }
+
+        internal void ClearStructural()
+        {
+            _insertAt = null; _insertText = null; _removed = null;
+        }
 
         /// <summary>The value exactly as the source spelled it.</summary>
         public string Raw(string src) { return src.Substring(Start, End - Start); }
@@ -102,23 +182,19 @@ namespace BluePrince.RoomTools.Editor
         /// </summary>
         public static string Write(string src, BpJsonNode root)
         {
-            var edits = new List<BpJsonNode>();
-            Collect(root, edits);
-            if (edits.Count == 0) return src;
-
-            edits.Sort((a, b) => a.Start.CompareTo(b.Start));
+            if (!Touched(root)) return src;          // the byte-identity guarantee
 
             var sb = new StringBuilder(src.Length + 64);
-            var at = 0;
-            for (var k = 0; k < edits.Count; k++)
-            {
-                var n = edits[k];
-                if (n.Start < at) continue;          // nested inside an edited parent
-                sb.Append(src, at, n.Start - at);
-                sb.Append(n.Edit);
-                at = n.End;
-            }
-            sb.Append(src, at, src.Length - at);
+
+            // ANYTHING OUTSIDE THE ROOT NODE IS STILL PART OF THE FILE. Every document
+            // here ends `}\n`, and the root's span stops at the brace - so emitting only
+            // the root drops the trailing newline on any edit, silently, in a format
+            // whose acceptance criterion is byte-identity. Caught by the harness on a
+            // value edit, where the length was one short of exact.
+            sb.Append(src, 0, root.Start);
+            Emit(src, root, sb);
+            sb.Append(src, root.End, src.Length - root.End);
+
             return sb.ToString();
         }
 
@@ -127,14 +203,161 @@ namespace BluePrince.RoomTools.Editor
         {
             if (n == null) return;
             n.Edit = null;
+            n.ClearStructural();
             if (n.Children != null) for (var i = 0; i < n.Children.Count; i++) ClearEdits(n.Children[i]);
         }
 
-        private static void Collect(BpJsonNode n, List<BpJsonNode> into)
+        /// <summary>Has anything in this subtree been edited, structurally or otherwise?</summary>
+        private static bool Touched(BpJsonNode n)
         {
-            if (n == null) return;
-            if (n.Edit != null) { into.Add(n); return; }   // an edited container owns its subtree
-            if (n.Children != null) for (var i = 0; i < n.Children.Count; i++) Collect(n.Children[i], into);
+            if (n == null) return false;
+            if (n.Edit != null || n.HasStructuralEdits) return true;
+            if (n.Children != null)
+                for (var i = 0; i < n.Children.Count; i++)
+                    if (Touched(n.Children[i])) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Write one node, recursing only where something changed.
+        ///
+        /// AN UNTOUCHED SUBTREE IS COPIED, NEVER REGENERATED. That is the whole reason
+        /// the spans exist: whitespace, key order and number spelling survive because
+        /// nothing rewrote them, not because the writer reproduced them correctly.
+        /// </summary>
+        private static void Emit(string src, BpJsonNode n, StringBuilder sb)
+        {
+            if (n.Edit != null) { sb.Append(n.Edit); return; }         // owns its subtree
+            if (!Touched(n)) { sb.Append(src, n.Start, n.End - n.Start); return; }
+            if (n.IsLeaf) { sb.Append(src, n.Start, n.End - n.Start); return; }
+
+            // MEMBERSHIP UNCHANGED: copy this container's own text and recurse only
+            // into the children that changed. Rebuilding it instead would re-emit every
+            // separator from one representative gap, which reflows any container whose
+            // whitespace is not uniform - and a container holding a multi-line child has
+            // gaps of different lengths by construction.
+            if (!n.HasStructuralEdits)
+            {
+                var at = n.Start;
+                for (var i = 0; n.Children != null && i < n.Children.Count; i++)
+                {
+                    var c = n.Children[i];
+                    sb.Append(src, at, c.Start - at);
+                    Emit(src, c, sb);
+                    at = c.End;
+                }
+                sb.Append(src, at, n.End - at);
+                return;
+            }
+
+            EmitContainer(src, n, sb);
+        }
+
+        /// <summary>
+        /// Rebuild a container whose membership changed, reusing the source's own
+        /// punctuation so inserted entries inherit its layout.
+        ///
+        /// THE SEPARATOR IS COPIED, NOT COMPOSED. The text between two existing
+        /// children is already this document's comma-plus-indentation, so reusing it
+        /// makes a new entry match without the writer knowing what indentation is.
+        /// Only a container too small to have one - empty, or down to a single child -
+        /// needs anything synthesised, and then it is derived from the container's own
+        /// line rather than assumed.
+        /// </summary>
+        private static void EmitContainer(string src, BpJsonNode n, StringBuilder sb)
+        {
+            var isArray = n.Kind == BpJsonKind.Array;
+            var count = n.Children == null ? 0 : n.Children.Count;
+
+            // The surviving sequence: -1 marks inserted text, >=0 an original child.
+            var slotIndex = new List<int>();
+            var slotText = new List<string>();
+            for (var i = 0; i < count; i++)
+            {
+                foreach (var t in n.InsertsBefore(i)) { slotIndex.Add(-1); slotText.Add(t); }
+                if (!n.IsRemoved(i)) { slotIndex.Add(i); slotText.Add(null); }
+            }
+            foreach (var t in n.InsertsBefore(count)) { slotIndex.Add(-1); slotText.Add(t); }
+
+            sb.Append(isArray ? '[' : '{');
+
+            // Everything removed, or an empty container left empty: collapse rather
+            // than leave the brackets holding stranded whitespace.
+            if (slotIndex.Count == 0) { sb.Append(isArray ? ']' : '}'); return; }
+
+            string open, sep, close;
+            Layout(src, n, count, out open, out sep, out close);
+
+            for (var k = 0; k < slotIndex.Count; k++)
+            {
+                // A KEPT CHILD BRINGS ITS OWN SEPARATOR. Reusing the gap that
+                // originally preceded it means an irregularly laid-out container keeps
+                // its irregularities everywhere except around the entries that
+                // actually changed. Only an inserted entry, or one promoted to first by
+                // a removal, needs the representative.
+                if (k == 0) sb.Append(open);
+                else
+                {
+                    var i = slotIndex[k];
+                    sb.Append(i > 0
+                        ? src.Substring(n.Children[i - 1].End,
+                                        n.Children[i].SlotStart - n.Children[i - 1].End)
+                        : sep);
+                }
+
+                if (slotIndex[k] < 0) { sb.Append(slotText[k]); continue; }
+
+                var child = n.Children[slotIndex[k]];
+                // The key and colon for an object; nothing for an array.
+                sb.Append(src, child.SlotStart, child.Start - child.SlotStart);
+                Emit(src, child, sb);
+            }
+            sb.Append(close);
+            sb.Append(isArray ? ']' : '}');
+        }
+
+        /// <summary>
+        /// The three pieces of punctuation a container is laid out with: after the
+        /// opening bracket, between entries, and before the closing bracket.
+        /// </summary>
+        private static void Layout(string src, BpJsonNode n, int count,
+                                   out string open, out string sep, out string close)
+        {
+            if (count > 0)
+            {
+                open  = src.Substring(n.Start + 1, n.Children[0].SlotStart - n.Start - 1);
+                close = src.Substring(n.Children[count - 1].End,
+                                      n.End - 1 - n.Children[count - 1].End);
+            }
+            else
+            {
+                // An empty container has no interior to copy, so its layout comes from
+                // its own line. Two spaces is this format's step - every document here
+                // is written by Json.cs, which indents by two.
+                var indent = IndentOf(src, n.Start);
+                open  = "\n" + indent + "  ";
+                close = "\n" + indent;
+            }
+
+            if (count > 1)
+                sep = src.Substring(n.Children[0].End,
+                                    n.Children[1].SlotStart - n.Children[0].End);
+            else
+                // Nothing to copy. A separator is a comma plus whatever `open` used, so
+                // a one-child container grows in its own shape; a single-line one stays
+                // single-line.
+                sep = open.IndexOf('\n') >= 0 ? "," + open : ", ";
+        }
+
+        /// <summary>The leading whitespace of the line <paramref name="at"/> sits on.</summary>
+        private static string IndentOf(string src, int at)
+        {
+            var lineStart = at;
+            while (lineStart > 0 && src[lineStart - 1] != '\n') lineStart--;
+
+            var end = lineStart;
+            while (end < src.Length && (src[end] == ' ' || src[end] == '\t')) end++;
+            return src.Substring(lineStart, end - lineStart);
         }
 
         // ── the parser ───────────────────────────────────────────────────────
@@ -192,7 +415,10 @@ namespace BluePrince.RoomTools.Editor
                 i++;
 
                 SkipWs(s, ref i);
-                n.Children.Add(ParseValue(s, ref i));
+                var value = ParseValue(s, ref i);
+                // The slot starts at the KEY, not the value - see BpJsonNode.SlotStart.
+                value.SlotStart = keyNode.Start;
+                n.Children.Add(value);
 
                 SkipWs(s, ref i);
                 if (i >= s.Length) throw new BpJsonError("object not closed");
@@ -216,7 +442,9 @@ namespace BluePrince.RoomTools.Editor
             while (true)
             {
                 SkipWs(s, ref i);
-                n.Children.Add(ParseValue(s, ref i));
+                var item = ParseValue(s, ref i);
+                item.SlotStart = item.Start;      // no key, so the slot is the value
+                n.Children.Add(item);
 
                 SkipWs(s, ref i);
                 if (i >= s.Length) throw new BpJsonError("array not closed");
