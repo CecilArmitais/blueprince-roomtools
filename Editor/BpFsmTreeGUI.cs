@@ -225,7 +225,10 @@ namespace BluePrince.RoomTools.Editor
             // ADDING IS ARRAYS ONLY, and the button is at the bottom because that is
             // where an append lands. An object member would need a key the tree cannot
             // then rename, which is a worse thing to offer than nothing.
-            if (!isObject) AddRow(n);
+            //
+            // `label` is the array's own key, which is what decides whether a template
+            // applies — `states` gets one, `actions` does not, `[3]` cannot.
+            if (!isObject) AddRow(src, n, label);
 
             EditorGUI.indentLevel--;
         }
@@ -267,8 +270,10 @@ namespace BluePrince.RoomTools.Editor
         /// aware. What a `states` entry should look like is Phase 3's job; this only has
         /// to make the array growable at all.
         /// </summary>
-        private static void AddRow(BpJsonNode array)
+        private static void AddRow(string src, BpJsonNode array, string arrayKey)
         {
+            var variants = BpFsmTemplates.Variants(arrayKey);
+
             EditorGUILayout.BeginHorizontal();
             GUILayout.Space(EditorGUI.indentLevel * 15f);
 
@@ -278,6 +283,27 @@ namespace BluePrince.RoomTools.Editor
                 var target = array;                    // captured for the menu callbacks
                 var at = array.Children == null ? 0 : array.Children.Count;
                 var menu = new GenericMenu();
+
+                // THE SHAPED ENTRY FIRST, because it is what an author wants nine times
+                // in ten. The raw shapes stay below it: a template is a starting point,
+                // never a gate, so nothing here forecloses building an entry by hand.
+                if (variants != null)
+                {
+                    var noun = BpFsmTemplates.Noun(arrayKey);
+                    var taken = new List<string>(NamesIn(src, array));
+                    foreach (var variant in variants)
+                    {
+                        var v = variant;               // captured per iteration
+                        var label = v.Length == 0 ? "New " + noun : "New " + noun + "/" + v;
+                        menu.AddItem(new GUIContent(label), false, () =>
+                        {
+                            target.Insert(at, BpFsmTemplates.Build(arrayKey, v, taken));
+                            Queue();
+                        });
+                    }
+                    menu.AddSeparator("");
+                }
+
                 AddItem(menu, target, at, "object", "{}");
                 AddItem(menu, target, at, "array",  "[]");
                 AddItem(menu, target, at, "string", "\"\"");
@@ -288,7 +314,9 @@ namespace BluePrince.RoomTools.Editor
                 menu.ShowAsContext();
             }
 
-            GUILayout.Label("add an entry", EditorStyles.miniLabel);
+            GUILayout.Label(variants != null ? "add a " + BpFsmTemplates.Noun(arrayKey)
+                                             : "add an entry",
+                            EditorStyles.miniLabel);
             GUILayout.FlexibleSpace();
             EditorGUILayout.EndHorizontal();
         }
@@ -298,16 +326,24 @@ namespace BluePrince.RoomTools.Editor
         {
             menu.AddItem(new GUIContent(label), false, () =>
             {
-                // Runs LATER than the pass that opened the menu - see _queued. Setting
-                // Changed here would be setting it after it was last read and before it
-                // is next reset, which is to say never.
                 target.Insert(at, raw);
-                _queued = true;
-
-                // And ask for the repaint that will notice it, rather than waiting for
-                // the next mouse move over the inspector.
-                if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+                Queue();
             });
+        }
+
+        /// <summary>
+        /// Hand an insert made in a menu callback to the next pass.
+        ///
+        /// Runs LATER than the pass that opened the menu — see <see cref="_queued"/>.
+        /// Setting <see cref="Changed"/> here would be setting it after it was last read
+        /// and before it is next reset, which is to say never. The edit is already on the
+        /// tree; this leaves the flag that gets it written, and asks for the repaint that
+        /// will notice, rather than waiting for the next mouse move over the inspector.
+        /// </summary>
+        private static void Queue()
+        {
+            _queued = true;
+            if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
         }
 
         /// <summary>
