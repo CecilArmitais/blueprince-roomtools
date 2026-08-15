@@ -7,7 +7,9 @@ namespace BluePrince.RoomTools.Editor
     {
         public string FullName;      // HutongGames.PlayMaker.Actions.SendEvent
         public string ShortName;     // SendEvent
-        public int Uses;             // occurrences measured across the game
+        public int Uses;             // occurrences measured across the game; 0 is normal
+        public string Category;      // PlayMaker's own, already a path: "ArrayMaker/ArrayList"
+        public bool Obsolete;        // deprecated by PlayMaker
         public List<string> FieldNames = new List<string>();
         public List<string> FieldTypes = new List<string>();
     }
@@ -18,16 +20,24 @@ namespace BluePrince.RoomTools.Editor
     /// ── WHY A PICKER RATHER THAN A TEMPLATE ──────────────────────────────────────
     ///
     /// Every other array has one entry shape. An action's fields follow from its TYPE,
-    /// and there are 354 of them, so the type has to be chosen before anything can be
-    /// built. `fsm-catalogue.json` already carries all of it - the field list per type
-    /// and a `uses` count measured across the game - which is why the list can be
-    /// ordered by what people actually use rather than alphabetically.
+    /// and there are 1749 of them, so the type has to be chosen before anything can be
+    /// built. `fsm-catalogue.json` carries the field list per type, PlayMaker's own
+    /// `category`, an `obsolete` flag, and a `uses` count measured across the game.
+    ///
+    /// ── `uses` ORDERS THE LIST; IT DOES NOT DECIDE MEMBERSHIP ────────────────────
+    ///
+    /// It used to do both, and that was a bug worth remembering. The catalogue's type
+    /// list was built by walking the game's FSMs, so its minimum `uses` was 1 and 1395
+    /// of the 1749 types - 80% of the library - could not be picked at all. A SHIPPED
+    /// GAME CONTAINS NO DEBUG ACTIONS BY CONSTRUCTION, so the actions an author most
+    /// needs when something will not fire were exactly the ones measured at zero and
+    /// therefore missing. `uses == 0` is now normal and meaningful.
     ///
     /// ── EVERY FIELD IS EMITTED, NOT JUST THE REQUIRED ONES ───────────────────────
     ///
     /// The tree cannot add a key to an object, so a field left out of a new action is a
     /// field the author cannot reach without the Raw text box. The median action carries
-    /// six, so writing all of them costs little and strands nobody. 443 of the 1976 are
+    /// six, so writing all of them costs little and strands nobody. 2215 of the 10342 are
     /// marked required; that flag is not used here for the same reason.
     ///
     /// ── DEGRADES HONESTLY ────────────────────────────────────────────────────────
@@ -84,6 +94,11 @@ namespace BluePrince.RoomTools.Editor
 
                 var uses = entry.Get("uses");
                 if (uses != null) int.TryParse(uses.Raw(catalogueJson), out t.Uses);
+
+                var cat = entry.Get("category");
+                if (cat != null) t.Category = BpJson.Unquote(cat.Raw(catalogueJson));
+
+                t.Obsolete = entry.Get("obsolete") != null;
 
                 var fields = entry.Get("fields");
                 if (fields != null && fields.Children != null)
