@@ -68,6 +68,70 @@ namespace BluePrince.RoomTools.Editor
         public static List<BpActionType> All { get { return _types; } }
 
         /// <summary>
+        /// The shortlist the picker opens on, in this order.
+        ///
+        /// CURATED, NOT COMPUTED, and the difference matters. Frequency describes what
+        /// THIS GAME does, and a shipped game contains almost no debug actions by
+        /// construction - DebugLog is used 6 times and ranks ~330th, while the rest of
+        /// its family is at zero. Those are the first things an author reaches for when
+        /// an FSM will not fire, so a purely frequency-ranked shortlist would omit
+        /// precisely what a stuck author needs.
+        ///
+        /// Frequency is still the input. Measured across all 12,036 FSMs by BREADTH -
+        /// how many distinct machines use a thing - rather than raw occurrences, because
+        /// a few enormous FSMs dominate the raw count. SendEvent leads both (51.9% of
+        /// FSMs); ArrayList* and PmtSpawn rank high on volume but are concentrated glue.
+        ///
+        /// RewiredPlayerGetButtonDown IS HERE AND GetKeyDown IS NOT, which inverts the
+        /// raw counts (876 vs 2676). GetKeyDown is concentrated - 64 distinct owners,
+        /// nearly all of them keyboard-literal screens like RESOLUTIONS and the password
+        /// entry. The Rewired action spans 183 owners across actual gameplay, and it is
+        /// the one that respects rebinding and gamepads. An author reaching for
+        /// GetKeyDown to mean "the player pressed interact" is writing a bug.
+        ///
+        /// SetProperty and CallMethod are DELIBERATELY ABSENT despite ranking 8th and
+        /// 11th on breadth: they are generic reflection escape hatches, and a beginner
+        /// who picks one from a shortlist gets a silent no-op rather than an error.
+        /// </summary>
+        public static readonly string[] Common =
+        {
+            // events and flow
+            "HutongGames.PlayMaker.Actions.SendEvent",
+            "HutongGames.PlayMaker.Actions.Wait",
+            "HutongGames.PlayMaker.Actions.NextFrameEvent",
+            // interaction
+            "HutongGames.PlayMaker.Actions.MousePickEvent",
+            "Rewired.Integration.PlayMaker.RewiredPlayerGetButtonDown",
+            "HutongGames.PlayMaker.Actions.TriggerEvent",
+            // objects
+            "HutongGames.PlayMaker.Actions.ActivateGameObject",
+            "HutongGames.PlayMaker.Actions.GetOwner",
+            "HutongGames.PlayMaker.Actions.SetParent",
+            "HutongGames.PlayMaker.Actions.CreateObject",
+            "HutongGames.PlayMaker.Actions.DestroyObject",
+            // variables
+            "HutongGames.PlayMaker.Actions.GetFsmBool",
+            "HutongGames.PlayMaker.Actions.SetFsmBool",
+            "HutongGames.PlayMaker.Actions.GetFsmInt",
+            "HutongGames.PlayMaker.Actions.SetFsmInt",
+            "HutongGames.PlayMaker.Actions.GetFsmGameObject",
+            "HutongGames.PlayMaker.Actions.SetFsmGameObject",
+            // branching
+            "HutongGames.PlayMaker.Actions.BoolTest",
+            "HutongGames.PlayMaker.Actions.IntCompare",
+            "HutongGames.PlayMaker.Actions.StringCompare",
+            // transform
+            "HutongGames.PlayMaker.Actions.SetPosition",
+            "HutongGames.PlayMaker.Actions.SetRotation",
+            "HutongGames.PlayMaker.Actions.SetScale",
+            // audio
+            "HutongGames.PlayMaker.Actions.PlaySound",
+            // debug
+            "HutongGames.PlayMaker.Actions.DebugLog",
+            "HutongGames.PlayMaker.Actions.DebugFsmVariable",
+        };
+
+        /// <summary>
         /// Parse the catalogue. Returns false and explains rather than throwing - a
         /// missing or malformed catalogue should degrade the picker, not the inspector.
         /// </summary>
