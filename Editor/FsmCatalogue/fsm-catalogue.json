@@ -4641,6 +4641,7 @@
   },
   "HutongGames.PlayMaker.Actions.GetFsmArray": {
    "uses": 21,
+   "category": "Array",
    "fields": [
     {
      "name": "gameObject",
@@ -5831,6 +5832,7 @@
   },
   "HutongGames.PlayMaker.Actions.SetFsmArrayItem": {
    "uses": 8,
+   "category": "Array",
    "fields": [
     {
      "name": "gameObject",
@@ -8256,6 +8258,7 @@
   },
   "HutongGames.PlayMaker.Actions.IsUsingTextlessAction": {
    "uses": 54,
+   "category": "BluePrince",
    "fields": [
     {
      "name": "includeSteamdeck",
@@ -8776,6 +8779,7 @@
   },
   "HutongGames.PlayMaker.Actions.GetFsmArrayItem": {
    "uses": 24,
+   "category": "Array",
    "fields": [
     {
      "name": "gameObject",
@@ -9334,6 +9338,7 @@
   },
   "HutongGames.PlayMaker.Actions.GetTextlessTextureAction": {
    "uses": 11,
+   "category": "BluePrince",
    "fields": [
     {
      "name": "inTexture",
@@ -9690,6 +9695,7 @@
   },
   "HutongGames.PlayMaker.Actions.SetFsmArray": {
    "uses": 18,
+   "category": "Array",
    "fields": [
     {
      "name": "gameObject",
@@ -9845,6 +9851,7 @@
   },
   "BroadcastOuterRoomSpawn": {
    "uses": 10,
+   "category": "BluePrince",
    "fields": [
     {
      "name": "SpawnedRoom",
@@ -11733,6 +11740,7 @@
   },
   "InvokeAddressablesRelease": {
    "uses": 1,
+   "category": "BluePrince",
    "fields": [
     {
      "name": "OnInvokeAddressablesReleaseCoroutine",
@@ -13109,6 +13117,7 @@
   },
   "WaitForRoomLoaded": {
    "uses": 0,
+   "category": "BluePrince",
    "fields": []
   },
   "Game.Scripts.CustomPlayMakerActions.ArrayListCompare": {
@@ -28851,6 +28860,7 @@
   },
   "HutongGames.PlayMaker.Actions.GamepadButtonComboEvents": {
    "uses": 0,
+   "category": "Gamepad",
    "fields": [
     {
      "name": "combo",
@@ -28903,6 +28913,7 @@
   },
   "HutongGames.PlayMaker.Actions.GamepadButtonEvents": {
    "uses": 0,
+   "category": "Gamepad",
    "fields": [
     {
      "name": "button",
@@ -28940,6 +28951,7 @@
   },
   "HutongGames.PlayMaker.Actions.GamepadGetButtonValues": {
    "uses": 0,
+   "category": "Gamepad",
    "fields": [
     {
      "name": "button",
@@ -28980,6 +28992,7 @@
   },
   "HutongGames.PlayMaker.Actions.GamepadReadButtonValue": {
    "uses": 0,
+   "category": "Gamepad",
    "fields": [
     {
      "name": "button",
@@ -29008,6 +29021,7 @@
   },
   "HutongGames.PlayMaker.Actions.GamepadReadStickValue": {
    "uses": 0,
+   "category": "Gamepad",
    "fields": [
     {
      "name": "stick",
@@ -29030,6 +29044,7 @@
   },
   "HutongGames.PlayMaker.Actions.GamepadStickEvents": {
    "uses": 0,
+   "category": "Gamepad",
    "fields": [
     {
      "name": "stick",

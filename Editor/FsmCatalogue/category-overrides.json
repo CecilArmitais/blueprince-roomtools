@@ -1,0 +1,32 @@
+{
+ "_note": "HAND-AUTHORED. Applied by derive-catalogue.py on top of the harvested catalogue. A re-harvest cannot see these, so they live here rather than as edits inside the generated fsm-catalogue.json - fifteen hidden edits in a 1.3 MB generated file would be unreviewable and would be silently destroyed by the next harvest. derive-catalogue.py reports any row whose action no longer exists rather than dropping it quietly.",
+
+ "_why": "15 action types reach us with no [ActionCategory] attribute. They are not 15 mysteries: cross-referencing PlayMaker's own Action Reference (hutonggames.fogbugz.com/default.asp?W2) against them accounts for 10, and the remaining 5 are Blue Prince's own. Assigning them removes the Uncategorized bucket entirely and restores one documented category this build is missing.",
+
+ "categories": {
+
+  "_gamepad": "PlayMaker documents a `Gamepad` category; this build ships these six without the attribute. Nothing else in the catalogue carries that category, so these six create it. All at zero uses - the game drives its gamepad through Rewired instead, which is the whole reason these were never called.",
+
+  "HutongGames.PlayMaker.Actions.GamepadButtonComboEvents": "Gamepad",
+  "HutongGames.PlayMaker.Actions.GamepadButtonEvents": "Gamepad",
+  "HutongGames.PlayMaker.Actions.GamepadGetButtonValues": "Gamepad",
+  "HutongGames.PlayMaker.Actions.GamepadReadButtonValue": "Gamepad",
+  "HutongGames.PlayMaker.Actions.GamepadReadStickValue": "Gamepad",
+  "HutongGames.PlayMaker.Actions.GamepadStickEvents": "Gamepad",
+
+  "_array": "Documented under `Array`, which already holds 21 including FsmArraySet - these four are the same family and all four are in use (21, 24, 18, 8 occurrences).",
+
+  "HutongGames.PlayMaker.Actions.GetFsmArray": "Array",
+  "HutongGames.PlayMaker.Actions.GetFsmArrayItem": "Array",
+  "HutongGames.PlayMaker.Actions.SetFsmArray": "Array",
+  "HutongGames.PlayMaker.Actions.SetFsmArrayItem": "Array",
+
+  "_blueprince": "Blue Prince's own, all in Assembly-CSharp and none in PlayMaker's Action Reference. Two sit in the HutongGames.PlayMaker.Actions namespace despite that, so namespace is not evidence of origin. The existing BluePrince category holds 8 BP_* actions, all unused; these five are the ones the game actually calls. IsUsingTextlessAction takes `includeSteamdeck` and runs on `Map Tile N` in a state named `Check Handheld`, pairing with GetTextlessTextureAction's inTexture -> outTexture swap: the small-screen art variant. The other three are room and asset lifecycle.",
+
+  "BroadcastOuterRoomSpawn": "BluePrince",
+  "WaitForRoomLoaded": "BluePrince",
+  "InvokeAddressablesRelease": "BluePrince",
+  "HutongGames.PlayMaker.Actions.IsUsingTextlessAction": "BluePrince",
+  "HutongGames.PlayMaker.Actions.GetTextlessTextureAction": "BluePrince"
+ }
+}

@@ -28,6 +28,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHIPPED = os.path.join(HERE, "fsm-catalogue.json")
+OVERRIDES = os.path.join(HERE, "category-overrides.json")
 
 NOTE = ("Editor-only authoring data. NEVER shipped in a bundle: the game already owns "
         "these templates and action types, so this exists only to drive the inspector. "
@@ -61,14 +62,29 @@ def main():
     dump = load(sys.argv[1])
     old = load(SHIPPED) if os.path.exists(SHIPPED) else {"actions": {}}
 
+    # Hand-authored category assignments. Keys starting with "_" are commentary,
+    # so the file can explain each group where the rows are rather than elsewhere.
+    overrides = {}
+    if os.path.exists(OVERRIDES):
+        overrides = {k: v for k, v in load(OVERRIDES).get("categories", {}).items()
+                     if not k.startswith("_")}
+
     carried = tooltips_of(old)
     landed, lost = 0, []
+    applied, replaced, stale = 0, [], []
 
     actions = {}
     for name, body in dump.get("actions", {}).items():
         entry = {"uses": body.get("uses", 0)}
         if "category" in body:
             entry["category"] = body["category"]
+        if name in overrides:
+            # Replacing a harvested category is allowed but is worth seeing: it
+            # means we disagreed with PlayMaker rather than merely filled a gap.
+            if "category" in entry and entry["category"] != overrides[name]:
+                replaced.append((name, entry["category"], overrides[name]))
+            entry["category"] = overrides[name]
+            applied += 1
         if body.get("obsolete"):
             entry["obsolete"] = True
 
@@ -84,6 +100,11 @@ def main():
             fields.append(g)
         entry["fields"] = fields
         actions[name] = entry
+
+    # An override naming an action that no longer exists is a row someone has to
+    # delete. Reported, not fatal: unlike a tooltip it costs nothing but clutter,
+    # and refusing to write over it would block every later harvest.
+    stale = sorted(k for k in overrides if k not in actions)
 
     # Refuse rather than lose. A tooltip with nowhere to land means the field or
     # the action disappeared from the library, which a human should see.
@@ -121,6 +142,11 @@ def main():
     print("  fields       %d" % sum(len(b["fields"]) for b in actions.values()))
     print("  categories   %d top-level, %d uncategorised action(s)"
           % (len(cats), sum(1 for b in actions.values() if "category" not in b)))
+    print("  overrides    %d of %d applied" % (applied, len(overrides)))
+    for name, was, now in replaced:
+        print("      REPLACED %s: %s -> %s" % (name, was, now))
+    for name in stale:
+        print("      STALE ROW - no such action, override ignored: %s" % name)
     print("  obsolete     %d (%d of them used in-game, so still pickable)"
           % (sum(1 for b in actions.values() if b.get("obsolete")),
              sum(1 for b in actions.values() if b.get("obsolete") and b["uses"] > 0)))
