@@ -540,9 +540,9 @@ namespace BluePrince.RoomTools.Editor
             }
             // The doors array closes here, but PlayMaker sections may follow, so
             // whether it takes a trailing comma depends on what comes next.
-            var playMaker = BuildPlayMakerSections(fsmDocs, proxyDocs);
-            sb.AppendLine(playMaker.Length > 0 ? "  ]," : "  ]");
-            if (playMaker.Length > 0) sb.Append(playMaker);
+            var fsmSections = BuildFsmSections(fsmDocs, proxyDocs);
+            sb.AppendLine(fsmSections.Length > 0 ? "  ]," : "  ]");
+            if (fsmSections.Length > 0) sb.Append(fsmSections);
             sb.AppendLine("}");
             return sb.ToString();
         }
@@ -563,7 +563,7 @@ namespace BluePrince.RoomTools.Editor
         /// (the game's own item rig reads inventory lists off a global object), and
         /// either can appear alone.
         /// </summary>
-        private static string BuildPlayMakerSections(List<FsmDoc> fsmDocs, List<FsmDoc> proxyDocs)
+        private static string BuildFsmSections(List<FsmDoc> fsmDocs, List<FsmDoc> proxyDocs)
         {
             var hasFsms   = fsmDocs != null && fsmDocs.Count > 0;
             var hasArrays = proxyDocs != null && proxyDocs.Count > 0;

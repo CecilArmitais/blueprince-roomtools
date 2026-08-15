@@ -110,7 +110,7 @@ namespace BluePrince.RoomTools.Editor
 
             CheckWalkable(r, room);
             CheckMaterials(r, room);
-            CheckPlayMaker(r, room);
+            CheckFsms(r, room);
 
             var doorDirs = new HashSet<string>();
             foreach (var d in doors)
@@ -382,7 +382,7 @@ namespace BluePrince.RoomTools.Editor
         /// SILENTLY or confusingly at load, which is the bar for a validation rule
         /// in this project - a mistake you can see in the editor does not need one.
         /// </summary>
-        private static void CheckPlayMaker(Result r, BpRoom room)
+        private static void CheckFsms(Result r, BpRoom room)
         {
             CheckFsmMarkers(r, room);
             CheckArrayListMarkers(r, room);
