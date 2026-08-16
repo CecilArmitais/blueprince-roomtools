@@ -27,6 +27,11 @@ namespace BluePrince.RoomTools.Editor
     /// PlayMaker's 1749 action types, which is derived from a commercial asset, so it is
     /// generated on each author's machine from the game they own rather than shipped.
     ///
+    /// The split between those two is not arbitrary: the catalogue is fixed for a game
+    /// build, while the uses file holds what only becomes visible once scenes load —
+    /// usage counts AND the FSM template names, which are assets and do not exist yet
+    /// when the plugin harvests.
+    ///
     /// OUR OWN CONTENT ships with this package: `catalogue-overrides.json` (category
     /// assignments and deprecation notes) and `fsm-tooltips.json` (paraphrased help). It is
     /// applied HERE, at load, rather than merged into the generated file.

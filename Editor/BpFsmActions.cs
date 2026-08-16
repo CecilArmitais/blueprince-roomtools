@@ -137,12 +137,15 @@ namespace BluePrince.RoomTools.Editor
         private static readonly List<string> _templates = new List<string>();
 
         /// <summary>
-        /// FSM template names the game ships, from the same generated catalogue.
+        /// FSM template names the game ships. Read by the template dropdown.
         ///
-        /// Read by the template dropdown. It lives here rather than being parsed separately
-        /// because the catalogue is already being read - and because the last time these
-        /// had their own loading path, deleting the file they came from broke the dropdown
-        /// silently.
+        /// FROM `fsm-uses.json`, not the catalogue - templates are ASSETS, so they are not
+        /// resident when the plugin harvests at load, and the sampler that runs on scene
+        /// loads is the first thing that can see them.
+        ///
+        /// Parsed here rather than by a separate loader because both files are already
+        /// being read: the last time these had their own loading path, deleting the file
+        /// they came from emptied the dropdown and nothing said so.
         /// </summary>
         public static List<string> Templates { get { return _templates; } }
 
