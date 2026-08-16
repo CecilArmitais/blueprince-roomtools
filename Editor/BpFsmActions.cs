@@ -134,6 +134,18 @@ namespace BluePrince.RoomTools.Editor
             "HutongGames.PlayMaker.Actions.DebugFsmVariable",
         };
 
+        private static readonly List<string> _templates = new List<string>();
+
+        /// <summary>
+        /// FSM template names the game ships, from the same generated catalogue.
+        ///
+        /// Read by the template dropdown. It lives here rather than being parsed separately
+        /// because the catalogue is already being read - and because the last time these
+        /// had their own loading path, deleting the file they came from broke the dropdown
+        /// silently.
+        /// </summary>
+        public static List<string> Templates { get { return _templates; } }
+
         /// <summary>The game build the loaded catalogue was generated from.</summary>
         public static string GeneratedFromVersion { get; private set; }
 
@@ -149,6 +161,7 @@ namespace BluePrince.RoomTools.Editor
         {
             _types.Clear();
             _byName.Clear();
+            _templates.Clear();
             GeneratedFromVersion = null;
             GeneratedFromAssemblyBytes = -1;
             GeneratedFromAssemblyUtc = null;
@@ -264,6 +277,13 @@ namespace BluePrince.RoomTools.Editor
             string err;
             var root = BpJson.Parse(usesJson, out err);
             if (root == null) return;
+
+            // Template names ride with the counts, not with the catalogue: both are things
+            // only observable once scenes have loaded, which is why this file exists.
+            var templates = root.Get("templates");
+            if (templates != null && templates.Children != null)
+                for (var i = 0; i < templates.Children.Count; i++)
+                    _templates.Add(BpJson.Unquote(templates.Children[i].Raw(usesJson)));
 
             var uses = root.Get("uses");
             if (uses == null || uses.Keys == null) return;

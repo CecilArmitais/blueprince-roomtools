@@ -22,30 +22,29 @@ namespace BluePrince.RoomTools.Editor
     [CustomEditor(typeof(BpFsm))]
     public sealed class BpFsmEditor : UnityEditor.Editor
     {
-        private const string CataloguePath =
-            "Packages/com.cecilarmitais.blueprince-roomtools/Editor/FsmCatalogue/fsm-catalogue.json";
-
-        [Serializable] private class Catalogue { public string[] templates; }
-
+        /// <summary>Cached template names. Null until first asked for.</summary>
         private static string[] _templates;
+
+        /// <summary>True when the author is typing a template name the list does not have.</summary>
         private bool _custom;
 
+        /// <summary>
+        /// FSM template names to choose from.
+        ///
+        /// FROM THE GENERATED CATALOGUE IN THE GAME INSTALL, not from a file in this
+        /// package. There used to be one here and deleting it broke this dropdown silently
+        /// - it read the file with JsonUtility rather than through BpJson, so the search
+        /// that concluded nothing used `templates` could not see the only thing that did.
+        ///
+        /// Still only a convenience: a name NOT in the list is allowed, because the loader
+        /// checks against the real game and refuses by name, which is the check that counts.
+        /// </summary>
         private static string[] Templates()
         {
             if (_templates != null) return _templates;
 
-            var asset = AssetDatabase.LoadAssetAtPath<TextAsset>(CataloguePath);
-            if (asset == null) { _templates = new string[0]; return _templates; }
-
-            try
-            {
-                // JsonUtility ignores the keys it has no field for, so the whole `actions`
-                // block costs nothing here.
-                var cat = JsonUtility.FromJson<Catalogue>(asset.text);
-                _templates = cat != null && cat.templates != null ? cat.templates : new string[0];
-            }
-            catch (Exception) { _templates = new string[0]; }
-
+            BpCatalogueSource.TryLoad(false);
+            _templates = BpFsmActions.Templates.ToArray();
             Array.Sort(_templates, StringComparer.OrdinalIgnoreCase);
             return _templates;
         }
@@ -88,7 +87,9 @@ namespace BluePrince.RoomTools.Editor
             {
                 EditorGUILayout.HelpBox(
                     "No template catalogue found, so there is no list to choose from. Type " +
-                    "the name exactly as the game spells it.\n\nExpected at " + CataloguePath,
+                    "the name exactly as the game spells it.\n\nThe list comes from the " +
+                    "catalogue BluePrinceAPI writes into your game install - set the folder " +
+                    "from the Blue Prince menu, then launch the game once.",
                     MessageType.Warning);
                 EditorGUILayout.PropertyField(templateName, new GUIContent("Template"));
             }
