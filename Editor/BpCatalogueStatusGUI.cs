@@ -29,13 +29,36 @@ namespace BluePrince.RoomTools.Editor
     /// </summary>
     internal static class BpCatalogueStatusGUI
     {
+        // WHAT THE LAST LAYOUT PASS DECIDED TO DRAW, not what is true right now.
+        //
+        // IMGUI runs Layout and Repaint over the same code and requires both to emit the
+        // SAME controls. Calling TryLoad() from Draw() broke that the instant it mattered:
+        // set the install folder, the status flips from NoGameRoot to Ok between the two
+        // passes, the help box and its button vanish, and Unity throws
+        //     "Getting control 36's position in a group with only 36 controls"
+        // Reading a snapshot taken during Layout makes both passes agree by construction.
+        private static BpCatalogueStatus _shown = BpCatalogueStatus.NotTried;
+        private static string _shownDetail;
+        private static bool _dirty = true;
+
+        /// <summary>Re-read on the next Layout pass. Safe to call from a button handler.</summary>
+        internal static void Invalidate()
+        {
+            _dirty = true;
+        }
+
         internal static void Draw()
         {
-            // Ask without prompting: a modal folder picker opened from OnGUI because a
-            // foldout was expanded would be hostile. The button below is the prompt.
-            BpCatalogueSource.TryLoad(false);
+            if (Event.current.type == EventType.Layout)
+            {
+                // Ask without prompting: a modal folder picker opened because a foldout was
+                // expanded would be hostile. The button below is the prompt.
+                if (_dirty) { BpCatalogueSource.TryLoad(false); _dirty = false; }
+                _shown = BpCatalogueSource.Status;
+                _shownDetail = BpCatalogueSource.Detail;
+            }
 
-            switch (BpCatalogueSource.Status)
+            switch (_shown)
             {
                 case BpCatalogueStatus.Ok:
                     return;
@@ -60,14 +83,14 @@ namespace BluePrince.RoomTools.Editor
 
                 case BpCatalogueStatus.Stale:
                     Box(MessageType.Warning,
-                        BpCatalogueSource.Detail +
+                        _shownDetail +
                         "\n\nThe picker still works and describes the previous build.",
                         "Check again", Recheck);
                     return;
 
                 case BpCatalogueStatus.ParseFailed:
                     Box(MessageType.Error,
-                        "The action catalogue could not be read.\n\n" + BpCatalogueSource.Detail +
+                        "The action catalogue could not be read.\n\n" + _shownDetail +
                         "\n\nDeleting it and relaunching the game regenerates it.",
                         "Check again", Recheck);
                     return;
@@ -92,12 +115,16 @@ namespace BluePrince.RoomTools.Editor
             Recheck();
         }
 
+        /// <summary>
+        /// Queue a re-read. Deliberately does NOT load here: this runs inside a button's
+        /// event, and loading would change what the following Repaint has to draw. The
+        /// next Layout picks it up, which is one frame later and imperceptible.
+        /// </summary>
         private static void Recheck()
         {
             BpCatalogueSource.Reset();
             BpFsmTreeGUI.ForgetCatalogue();
-            BpCatalogueSource.TryLoad(false);
-            GUIUtility.ExitGUI();     // the layout below this box is about to change
+            Invalidate();
         }
 
         /// <summary>
@@ -110,7 +137,9 @@ namespace BluePrince.RoomTools.Editor
             if (string.IsNullOrEmpty(BpGameRoot.Resolve(true))) return;
             BpCatalogueSource.Reset();
             BpFsmTreeGUI.ForgetCatalogue();
+            Invalidate();     // so any open inspector redraws from the new state
 
+            // Safe to load here, unlike in Draw(): a menu command runs outside OnGUI.
             var ok = BpCatalogueSource.TryLoad(false);
             EditorUtility.DisplayDialog("Blue Prince Room Tools",
                 ok
