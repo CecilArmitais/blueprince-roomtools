@@ -31,13 +31,21 @@ variables and actions, and **preserves every byte it did not touch**.
 
 Install through the Package Manager as a git URL, then:
 
-1. The first time it loads it asks for your Blue Prince install folder. You can set
-   it later from **Blue Prince Dev → S1 - Set Game Install Folder…**
-2. Run **Blue Prince → Sync Tags and Layers from Game**. This is not optional
-   tidiness: a GameObject stores its tag as an *index* into whatever project
-   serialised it. If your tag table does not match the game's, objects you author
-   arrive wearing a different tag — and the symptom usually appears on a neighbouring
-   room rather than yours. Re-run it after any game update.
+The first time it loads it asks for your Blue Prince install folder — and that is the
+whole of the setup. You can change it later from **Blue Prince Dev → S1 - Set Game
+Install Folder…**
+
+Everything else follows from it automatically:
+
+- **Tags and layers are synced from the game**, on load and again whenever the game
+  updates. This is not tidiness: a GameObject stores its tag as an *index* into
+  whatever project serialised it, so a project whose tag table does not match the
+  game's produces objects wearing a different tag — and the symptom usually appears
+  on a neighbouring room rather than yours. It used to be a menu item you had to
+  remember; a correctness requirement that depends on being remembered is one that
+  eventually is not.
+- **The action catalogue is read** from the game install, if BluePrinceAPI has
+  generated one there.
 
 ## The action catalogue is generated, not shipped
 

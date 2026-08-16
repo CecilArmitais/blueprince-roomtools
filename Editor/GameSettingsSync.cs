@@ -39,35 +39,69 @@ namespace BluePrince.RoomTools.Editor
         // the structural anchor below, so the search depends on nothing game-specific.
         private static readonly string[] BuiltinLayers = { "Default", "TransparentFX", "Ignore Raycast" };
 
-        [MenuItem("Blue Prince/Sync Tags and Layers from Game")]
-        public static void Sync()
+        /// <summary>Stamp of the globalgamemanagers this project was last synced from.</summary>
+        private const string SyncedFromKey = "BluePrince.RoomTools.TagsSyncedFrom";
+
+        /// <summary>
+        /// Sync if the game's tables have changed since this project last did.
+        ///
+        /// AUTOMATIC, AND THAT IS THE POINT. This was a menu item an author had to know to
+        /// run, and the failure it prevents is invisible until it damages a NEIGHBOURING
+        /// room. Anything that must be remembered is eventually forgotten by the person
+        /// who most needed it, so it runs on load and again after a game update, with no
+        /// step to skip and nothing to re-run by hand.
+        ///
+        /// Cheap enough to call on every domain reload: it stats one file and compares
+        /// against a stored stamp.
+        /// </summary>
+        internal static void SyncIfStale(bool announce)
         {
-            // Shared with the catalogue loader: one remembered install folder, validated
-            // by the presence of *_Data/globalgamemanagers rather than by its name.
-            var root = BpGameRoot.Resolve(true);
+            if (Application.isPlaying) return;
+
+            // Never prompts for the folder - the first-run flow owns that conversation.
+            var root = BpGameRoot.Resolve(false);
             if (string.IsNullOrEmpty(root)) return;
 
             string file;
-            if (!BpGameRoot.TryGlobalGameManagers(root, out file))
-            {
-                EditorUtility.DisplayDialog("Blue Prince Room Tools",
-                    "No '<game>_Data/globalgamemanagers' under:\n\n" + root +
-                    "\n\nPick the folder containing the game executable.",
-                    "OK");
-                BpGameRoot.Forget();
-                return;
-            }
+            if (!BpGameRoot.TryGlobalGameManagers(root, out file)) return;
 
+            string stamp;
+            try
+            {
+                var fi = new FileInfo(file);
+                stamp = fi.Length + "@" + fi.LastWriteTimeUtc.ToString("O");
+            }
+            catch (Exception) { return; }
+
+            if (EditorPrefs.GetString(SyncedFromKey, "") == stamp) return;
+            if (Apply(file, announce)) EditorPrefs.SetString(SyncedFromKey, stamp);
+        }
+
+        /// <summary>
+        /// Read the game's tables and apply them.
+        ///
+        /// ── SILENT WHEN ADDITIVE, ASKS WHEN IT WOULD REMAP ───────────────────────
+        ///
+        /// A tag is stored as an INDEX. Appending tags the project did not have moves
+        /// nothing, and is applied without a word. REORDERING or REMOVING one silently
+        /// re-tags every object already placed at that index — the exact failure this file
+        /// exists to prevent — so that case stops and asks.
+        ///
+        /// This is not a manual step in disguise. A project in sync, or behind only by
+        /// additions, never sees anything.
+        /// </summary>
+        private static bool Apply(string file, bool announce)
+        {
             List<string> tags, layers;
             string problem;
             if (!TryReadTables(file, out tags, out layers, out problem))
             {
                 // Refuse rather than guess. A wrong tag table is worse than none: it
                 // produces objects wearing plausible, wrong tags.
-                EditorUtility.DisplayDialog("Blue Prince Room Tools",
-                    "Could not read the tag table from:\n\n" + file + "\n\n" + problem,
-                    "OK");
-                return;
+                Debug.LogWarning("[RoomTools] could not read the tag table from " + file +
+                                 " - " + problem + ". Tags were NOT synced, so objects you " +
+                                 "author may arrive in game wearing the wrong tag.");
+                return false;
             }
 
             var report = new StringBuilder();
@@ -80,24 +114,49 @@ namespace BluePrince.RoomTools.Editor
                 ? "Tags: already match. Nothing to change."
                 : drift);
 
-            if (drift.Length > 0 &&
+            // Additive means every tag the project already had keeps its index, so nothing
+            // already placed can be affected. Only a remap needs a human.
+            if (drift.Length > 0 && !IsPurelyAdditive(tags) &&
                 !EditorUtility.DisplayDialog("Blue Prince Room Tools",
-                    report + "\nApply? Existing tagged objects keep their INDEX, so any " +
-                    "object tagged before this sync may need re-tagging by hand.",
+                    report + "\nThis is NOT a simple addition - tags have moved or been " +
+                    "removed. Existing tagged objects keep their INDEX, so anything tagged " +
+                    "before this sync may need re-tagging by hand, and bundles built " +
+                    "earlier must be re-exported.\n\nApply?",
                     "Apply", "Cancel"))
-                return;
+                return false;
 
             ApplyTags(tags);
             var layerNote = ApplyLayerNames(layers);
 
-            Debug.Log("[RoomTools] tag/layer sync from " + file + "\n" +
-                      "   tags: " + tags.Count + " applied\n" +
-                      "   " + layerNote + "\n" +
-                      (drift.Length == 0 ? "   tags were already in sync" : "   " + drift.Replace("\n", "\n   ")));
+            // Quiet when there was nothing to do. This runs on every domain reload, and a
+            // log line per compile saying "already in sync" is noise that trains an author
+            // to ignore the one that matters.
+            if (announce || drift.Length > 0)
+                Debug.Log("[RoomTools] tag/layer sync from " + file + "\n" +
+                          "   tags: " + tags.Count + " applied\n" +
+                          "   " + layerNote + "\n" +
+                          (drift.Length == 0 ? "   tags were already in sync"
+                                             : "   " + drift.Replace("\n", "\n   ")));
+            return true;
         }
 
-        [MenuItem("Blue Prince/Sync Tags and Layers from Game", true)]
-        private static bool SyncValidate() => !Application.isPlaying;
+        /// <summary>
+        /// Does the game's table merely APPEND to what this project already has?
+        ///
+        /// Index-for-index over the project's existing entries. If every tag it has is
+        /// still in the same position, nothing already tagged can be affected, and the
+        /// sync is safe to apply unattended.
+        /// </summary>
+        private static bool IsPurelyAdditive(List<string> want)
+        {
+            var so = OpenTagManager();
+            if (so == null) return false;
+            var p = so.FindProperty("tags");
+            if (p.arraySize > want.Count) return false;          // something was removed
+            for (var i = 0; i < p.arraySize; i++)
+                if (p.GetArrayElementAtIndex(i).stringValue != want[i]) return false;
+            return true;
+        }
 
         // ── locating the file ────────────────────────────────────────────────
 

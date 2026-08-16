@@ -46,7 +46,18 @@ namespace BluePrince.RoomTools.Editor
             // delayCall, not immediately: this runs during asset import and domain reload,
             // where opening a modal dialog is unsafe and the AssetDatabase is not
             // guaranteed usable yet.
-            EditorApplication.delayCall += Ask;
+            EditorApplication.delayCall += OnLoad;
+        }
+
+        private static void OnLoad()
+        {
+            // TAGS FIRST, AND UNCONDITIONALLY. It is a no-op unless the game's tables have
+            // actually changed, and it is the thing an author must never be relied upon to
+            // remember - a stale tag table mis-tags authored objects and the symptom lands
+            // on a neighbouring room. Ask() only fires when the install folder is unknown;
+            // this has to run on every load, including the ones where nothing is asked.
+            GameSettingsSync.SyncIfStale(false);
+            Ask();
         }
 
         private static void Ask()
@@ -84,6 +95,10 @@ namespace BluePrince.RoomTools.Editor
 
             EditorPrefs.SetBool(AskedKey, true);
 
+            // Now that the folder is known, do the thing the author would otherwise have
+            // been told to go and do themselves.
+            GameSettingsSync.SyncIfStale(true);
+
             BpCatalogueSource.Reset();
             BpFsmTreeGUI.ForgetCatalogue();
             var loaded = BpCatalogueSource.TryLoad(false);
@@ -95,8 +110,8 @@ namespace BluePrince.RoomTools.Editor
                           ? ".\n\n" + BpCatalogueSource.Detail
                           : " from game build " + (BpCatalogueSource.GeneratedFrom ?? "unknown") + ".")
                     : BpCatalogueSource.Detail) +
-                "\n\nNext, run 'Blue Prince → Sync Tags and Layers from Game'. " +
-                "Re-run it after any game update.",
+                "\n\nTags and layers have been synced from the game, and will re-sync " +
+                "automatically after any game update. There is nothing else to run.",
                 "OK");
         }
 
