@@ -13118,7 +13118,7 @@
   "WaitForRoomLoaded": {
    "uses": 0,
    "category": "BluePrince",
-   "deprecated": "no call sites, and no fields to configure",
+   "deprecated": "no call sites, no fields, and its body is only the coroutine factory - superseded by the manager singletons",
    "fields": []
   },
   "Game.Scripts.CustomPlayMakerActions.ArrayListCompare": {
@@ -50587,7 +50587,7 @@
   "HutongGames.PlayMaker.Actions.BP_ActivateScene": {
    "uses": 0,
    "category": "BluePrince",
-   "deprecated": "no call sites; AddressableSceneLoader has no live instances",
+   "deprecated": "no call sites; calls AddressableSceneLoader.ActivateScene, and that MonoBehaviour has zero instances anywhere",
    "fields": [
     {
      "name": "addressableSceneLoader",
@@ -50604,7 +50604,7 @@
   "HutongGames.PlayMaker.Actions.BP_LoadRoom": {
    "uses": 0,
    "category": "BluePrince",
-   "deprecated": "no call sites; the room path in use is BroadcastOuterRoomSpawn",
+   "deprecated": "no call sites; loads an Addressable prefab through AddressablePrefabLoader, which has zero instances anywhere. The live room path is BroadcastOuterRoomSpawn -> GridManager.SetActiveRooms",
    "fields": [
     {
      "name": "addressablePrefabLoader",
@@ -50642,7 +50642,7 @@
   "HutongGames.PlayMaker.Actions.BP_PlayerDataGet": {
    "uses": 0,
    "category": "BluePrince",
-   "deprecated": "no call sites; the shipped save path is Easy Save 3",
+   "deprecated": "no call sites; folds to the same address as BP_PlayerDataSet (0x836ba0), so getter and setter are byte-identical. The shipped save path is Easy Save 3",
    "fields": [
     {
      "name": "playerData",
@@ -50668,7 +50668,7 @@
   "HutongGames.PlayMaker.Actions.BP_PlayerDataSet": {
    "uses": 0,
    "category": "BluePrince",
-   "deprecated": "no call sites; the shipped save path is Easy Save 3",
+   "deprecated": "no call sites; folds to the same address as BP_PlayerDataGet (0x836ba0), so getter and setter are byte-identical. The shipped save path is Easy Save 3",
    "fields": [
     {
      "name": "playerData",
@@ -50692,7 +50692,7 @@
   "HutongGames.PlayMaker.Actions.BP_ReloadScene": {
    "uses": 0,
    "category": "BluePrince",
-   "deprecated": "no call sites",
+   "deprecated": "no call sites; loads a scene by Addressable key, superseded by the manager singletons",
    "fields": [
     {
      "name": "reference",
@@ -50704,7 +50704,7 @@
   "HutongGames.PlayMaker.Actions.BP_SceneLoaded": {
    "uses": 0,
    "category": "BluePrince",
-   "deprecated": "no call sites; AddressableSceneLoader has no live instances",
+   "deprecated": "no call sites; polls AddressableSceneLoader, which has zero instances anywhere",
    "fields": [
     {
      "name": "addressableSceneLoader",
@@ -50737,7 +50737,7 @@
   "HutongGames.PlayMaker.Actions.BP_VideoTextWriterPlay": {
    "uses": 0,
    "category": "BluePrince",
-   "deprecated": "no call sites; no VideoTextWriter component is live",
+   "deprecated": "no call sites; calls VideoTextWriter.StartVideo, and that MonoBehaviour has zero instances anywhere",
    "fields": [
     {
      "name": "gameObject",
@@ -50767,7 +50767,7 @@
   "HutongGames.PlayMaker.Actions.BP_VideoTextWriterStop": {
    "uses": 0,
    "category": "BluePrince",
-   "deprecated": "no call sites; no VideoTextWriter component is live",
+   "deprecated": "no call sites; VideoTextWriter has zero instances anywhere",
    "fields": [
     {
      "name": "gameObject",

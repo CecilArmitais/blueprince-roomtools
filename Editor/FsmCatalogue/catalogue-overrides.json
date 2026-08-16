@@ -34,18 +34,20 @@
 
  "_deprecated_evidence": "Zero call sites across 12,036 loaded PlayMakerFSMs AND all 36 FsmTemplates. Templates matter here: they were invisible to `uses` until the harvester was fixed to walk them, and an action used only in a template would have looked identical to a dead one. It made no difference to these nine - they are still at zero with 1104 template occurrences folded in.",
 
- "_deprecated_limits": "THIS IS NOT PROOF OF ABANDONMENT. Resources.FindObjectsOfTypeAll sees loaded content, and this game streams rooms through Addressables - one of these actions is literally about releasing them. Content not resident when the harvest ran is not counted. The helper types these depend on (AddressableSceneLoader, AddressablePrefabLoader, PlayerData) all still EXIST in the build, so none of them is broken; they are uncalled, which is a weaker claim. Treat the marking as 'nothing in this game calls it', not 'it does not work'.",
+ "_deprecated_supersession": "DECOMPILED 2026-08-15, Ghidra over GameAssembly.dll with Cpp2IL symbols; control RoomTemplate__get_Rarity reproduced its established body in the same run. These nine are the remains of an EARLIER ROOM-LOADING DESIGN, and the work moved rather than disappearing. The dead ones call into AddressableSceneLoader, AddressablePrefabLoader and VideoTextWriter - all three MonoBehaviours, so FindObjectsOfTypeAll can see them, and all three have ZERO instances across 524,734 objects including prefab assets (controls: PlayMakerFSM 12036, Transform 143304). The one surviving room action, BroadcastOuterRoomSpawn, instead calls EnvironmentManager.Instance and GridManager.SetActiveRooms - one live instance each. Per-action Addressables loaders became central manager singletons.",
+
+ "_deprecated_limits": "THIS IS NOT PROOF OF ABANDONMENT. Resources.FindObjectsOfTypeAll sees loaded content, and this game streams rooms through Addressables - one of these actions is literally about releasing them. Content not resident when the harvest ran is not counted. Every helper type these depend on still EXISTS in the build, so none of them is broken; they are uncalled, which is a weaker claim. Treat the marking as 'nothing in this game calls it', not 'it does not work'.",
 
  "deprecated": {
 
-  "HutongGames.PlayMaker.Actions.BP_LoadRoom": "no call sites; the room path in use is BroadcastOuterRoomSpawn",
-  "HutongGames.PlayMaker.Actions.BP_ActivateScene": "no call sites; AddressableSceneLoader has no live instances",
-  "HutongGames.PlayMaker.Actions.BP_SceneLoaded": "no call sites; AddressableSceneLoader has no live instances",
-  "HutongGames.PlayMaker.Actions.BP_ReloadScene": "no call sites",
-  "HutongGames.PlayMaker.Actions.BP_PlayerDataGet": "no call sites; the shipped save path is Easy Save 3",
-  "HutongGames.PlayMaker.Actions.BP_PlayerDataSet": "no call sites; the shipped save path is Easy Save 3",
-  "HutongGames.PlayMaker.Actions.BP_VideoTextWriterPlay": "no call sites; no VideoTextWriter component is live",
-  "HutongGames.PlayMaker.Actions.BP_VideoTextWriterStop": "no call sites; no VideoTextWriter component is live",
-  "WaitForRoomLoaded": "no call sites, and no fields to configure"
+  "HutongGames.PlayMaker.Actions.BP_LoadRoom": "no call sites; loads an Addressable prefab through AddressablePrefabLoader, which has zero instances anywhere. The live room path is BroadcastOuterRoomSpawn -> GridManager.SetActiveRooms",
+  "HutongGames.PlayMaker.Actions.BP_ActivateScene": "no call sites; calls AddressableSceneLoader.ActivateScene, and that MonoBehaviour has zero instances anywhere",
+  "HutongGames.PlayMaker.Actions.BP_SceneLoaded": "no call sites; polls AddressableSceneLoader, which has zero instances anywhere",
+  "HutongGames.PlayMaker.Actions.BP_ReloadScene": "no call sites; loads a scene by Addressable key, superseded by the manager singletons",
+  "HutongGames.PlayMaker.Actions.BP_PlayerDataGet": "no call sites; folds to the same address as BP_PlayerDataSet (0x836ba0), so getter and setter are byte-identical. The shipped save path is Easy Save 3",
+  "HutongGames.PlayMaker.Actions.BP_PlayerDataSet": "no call sites; folds to the same address as BP_PlayerDataGet (0x836ba0), so getter and setter are byte-identical. The shipped save path is Easy Save 3",
+  "HutongGames.PlayMaker.Actions.BP_VideoTextWriterPlay": "no call sites; calls VideoTextWriter.StartVideo, and that MonoBehaviour has zero instances anywhere",
+  "HutongGames.PlayMaker.Actions.BP_VideoTextWriterStop": "no call sites; VideoTextWriter has zero instances anywhere",
+  "WaitForRoomLoaded": "no call sites, no fields, and its body is only the coroutine factory - superseded by the manager singletons"
  }
 }
