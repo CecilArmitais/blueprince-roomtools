@@ -128,10 +128,14 @@ namespace BluePrince.RoomTools.Editor
         }
 
         /// <summary>
-        /// The same repair, reachable when no FSM is selected — which is exactly the state
-        /// a new author is in before they have anything to select.
+        /// The same repair, reachable when no FSM is selected.
+        ///
+        /// UNDER "Blue Prince Dev", not the authoring menu. The first-run prompt and the
+        /// inspector's own button cover the normal path; this is the way back when someone
+        /// dismissed the prompt permanently or the install moved. Nobody authoring a room
+        /// should need to go looking for it.
         /// </summary>
-        [MenuItem("Blue Prince/Set Game Install Folder…")]
+        [MenuItem("Blue Prince Dev/S1 - Set Game Install Folder…")]
         private static void SetFolderMenu()
         {
             if (string.IsNullOrEmpty(BpGameRoot.Resolve(true))) return;

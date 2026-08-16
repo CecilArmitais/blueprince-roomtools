@@ -32,7 +32,7 @@ variables and actions, and **preserves every byte it did not touch**.
 Install through the Package Manager as a git URL, then:
 
 1. The first time it loads it asks for your Blue Prince install folder. You can set
-   it later from **Blue Prince → Set Game Install Folder…**
+   it later from **Blue Prince Dev → S1 - Set Game Install Folder…**
 2. Run **Blue Prince → Sync Tags and Layers from Game**. This is not optional
    tidiness: a GameObject stores its tag as an *index* into whatever project
    serialised it. If your tag table does not match the game's, objects you author

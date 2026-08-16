@@ -12,12 +12,12 @@ namespace BluePrince.RoomTools.Editor
     /// nothing else that matters; document mode shows the JSON. Drawing both at once
     /// would offer the author two answers to one question, only one of which is read.
     ///
-    /// THE TEMPLATE LIST IS HARVESTED, NOT LIVE. Unity has no PlayMaker and no game, so
-    /// the names come from `FsmCatalogue/fsm-catalogue.json`, captured from a build.
-    /// That makes it a convenience rather than a source of truth, so a name NOT in the
-    /// list is allowed - a newer game may have templates the catalogue predates. The
-    /// loader checks against the real thing and refuses by name if it is missing, which
-    /// is the check that actually counts.
+    /// THE TEMPLATE LIST IS SAMPLED, NOT LIVE. Unity has no PlayMaker and no game, so the
+    /// names come from `fsm-uses.json`, which BluePrinceAPI writes into the game install
+    /// as scenes load. That makes it a convenience rather than a source of truth, so a
+    /// name NOT in the list is allowed - a newer game, or a scene the sampler has not
+    /// visited, may have templates it does not know. The loader checks against the real
+    /// thing and refuses by name if it is missing, which is the check that actually counts.
     /// </summary>
     [CustomEditor(typeof(BpFsm))]
     public sealed class BpFsmEditor : UnityEditor.Editor
@@ -31,10 +31,10 @@ namespace BluePrince.RoomTools.Editor
         /// <summary>
         /// FSM template names to choose from.
         ///
-        /// FROM THE GENERATED CATALOGUE IN THE GAME INSTALL, not from a file in this
-        /// package. There used to be one here and deleting it broke this dropdown silently
-        /// - it read the file with JsonUtility rather than through BpJson, so the search
-        /// that concluded nothing used `templates` could not see the only thing that did.
+        /// FROM THE GAME INSTALL, not from a file in this package. There used to be one
+        /// here and deleting it broke this dropdown silently - it read that file with
+        /// JsonUtility rather than through BpJson, so the search that concluded nothing
+        /// used `templates` could not see the only thing that did.
         ///
         /// Still only a convenience: a name NOT in the list is allowed, because the loader
         /// checks against the real game and refuses by name, which is the check that counts.
@@ -89,7 +89,7 @@ namespace BluePrince.RoomTools.Editor
                     "No template catalogue found, so there is no list to choose from. Type " +
                     "the name exactly as the game spells it.\n\nThe list comes from the " +
                     "catalogue BluePrinceAPI writes into your game install - set the folder " +
-                    "from the Blue Prince menu, then launch the game once.",
+                    "from Blue Prince Dev → S1, then launch the game once.",
                     MessageType.Warning);
                 EditorGUILayout.PropertyField(templateName, new GUIContent("Template"));
             }

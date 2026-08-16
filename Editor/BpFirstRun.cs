@@ -66,7 +66,7 @@ namespace BluePrince.RoomTools.Editor
                 "on a neighbouring room.\n\n" +
                 "  •  Loading the FSM action catalogue, which BluePrinceAPI writes " +
                 "into the install the first time you launch the game with it.\n\n" +
-                "You can set this later from the Blue Prince menu.",
+                "You can set this later from Blue Prince Dev → S1.",
                 "Choose folder…", "Not now", "Don't ask again");
 
             if (choice == 1) { SessionState.SetBool(DeferKey, true); return; }
@@ -103,8 +103,11 @@ namespace BluePrince.RoomTools.Editor
         /// <summary>
         /// Undo "don't ask again" — offered because a permanent choice made in a hurry
         /// should not need an EditorPrefs editor to reverse.
+        ///
+        /// UNDER "Blue Prince Dev": it exists to undo a decision, which is not part of
+        /// authoring a room and does not belong beside the things that are.
         /// </summary>
-        [MenuItem("Blue Prince/Reset First-Run Prompt")]
+        [MenuItem("Blue Prince Dev/S2 - Reset First-Run Prompt")]
         private static void ResetPrompt()
         {
             EditorPrefs.DeleteKey(AskedKey);
