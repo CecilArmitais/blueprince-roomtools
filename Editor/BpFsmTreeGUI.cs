@@ -44,19 +44,34 @@ namespace BluePrince.RoomTools.Editor
         public static string Result;
 
         /// <summary>
-        /// An insert queued by a menu callback since the last pass.
+        /// A structural edit was applied this pass, so the document needs writing back.
         ///
-        /// GENERIC MENU CALLBACKS FIRE AFTER Draw HAS RETURNED. Removal works from a
-        /// button because a button reports its click during the pass, while the caller
-        /// is still reading <see cref="Changed"/>; a menu selection arrives on a later
-        /// editor event, when nobody is. So the callback records the insert on the tree
-        /// - which is still the same tree, since nothing re-parsed it - and leaves this
-        /// flag for the next pass to notice.
-        ///
-        /// The first version set Changed directly in the callback and did nothing at
-        /// all: the flag went up and back down between two reads of it.
+        /// Separate from <see cref="_pending"/> because the two answer different questions:
+        /// that one is "what has not been applied yet", this is "something was applied and
+        /// the caller has not been told". Setting <see cref="Changed"/> from the call site
+        /// instead does nothing at all - the flag goes up and back down between two reads
+        /// of it, which is how the first version of the add button silently did nothing.
         /// </summary>
         private static bool _queued;
+
+        /// <summary>
+        /// Structural edits waiting for a Layout pass. See the comment in <see cref="Draw"/>
+        /// for why none of them may run where they are triggered.
+        /// </summary>
+        private static readonly List<System.Action> _pending = new List<System.Action>();
+
+        /// <summary>
+        /// Queue a structural edit — an insert or a remove — to run on the next Layout.
+        ///
+        /// One frame late and imperceptible, and it is the difference between a tree that
+        /// grows a row cleanly and one that throws a control-count exception because it
+        /// grew the row halfway through drawing itself.
+        /// </summary>
+        private static void Defer(System.Action edit)
+        {
+            _pending.Add(edit);
+            if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+        }
 
         private const int MaxDepth = 40;
 
@@ -100,8 +115,29 @@ namespace BluePrince.RoomTools.Editor
             Result = null;
             if (root == null) return;
 
-            // Pick up anything a menu callback queued since the last pass. The edit is
-            // already on the tree; all this does is get it written.
+            // APPLY STRUCTURAL EDITS HERE, DURING LAYOUT, AND NOWHERE ELSE.
+            //
+            // IMGUI requires the Layout and Repaint passes to emit the same controls. An
+            // insert or a remove changes how many rows the tree draws, so performing one
+            // at any other moment splits the frame in half and Unity throws
+            //     "Getting control 36's position in a group with only 36 controls"
+            //
+            // Every way this tree is edited runs outside its own Layout pass:
+            //   - the action picker is a separate AdvancedDropdown WINDOW, so its callback
+            //     lands whenever that window processes its own events;
+            //   - GenericMenu callbacks fire after the pass that opened the menu returns;
+            //   - even a plain button handler runs on a mouse event, with a Repaint to
+            //     follow that would disagree with the Layout that preceded it.
+            //
+            // So the call sites queue a closure and this is the one place that runs them.
+            if (Event.current.type == EventType.Layout && _pending.Count > 0)
+            {
+                for (var i = 0; i < _pending.Count; i++) _pending[i]();
+                _pending.Clear();
+                _queued = true;
+            }
+
+            // The edit is already on the tree by now; this only gets it written.
             if (_queued)
             {
                 _queued = false;
@@ -261,8 +297,10 @@ namespace BluePrince.RoomTools.Editor
                 EditorStyles.miniButton, GUILayout.Width(22));
             if (!hit) return false;
 
-            parent.RemoveAt(index);
-            Changed = true;
+            // Deferred like every other structural edit: this runs on a mouse event, and
+            // the Repaint that follows would draw one row fewer than the Layout before it.
+            var p = parent; var i = index;
+            Defer(() => p.RemoveAt(i));
             return true;
         }
 
@@ -311,11 +349,12 @@ namespace BluePrince.RoomTools.Editor
 
                 if (single)
                 {
-                    // Direct, so it needs no Queue() - we are inside the Draw pass that
-                    // reads Changed, unlike a menu callback, which fires after it returns.
-                    target.Insert(at, BpFsmTemplates.Build(arrayKey, variants[0],
-                                                           new List<string>(NamesIn(src, array))));
-                    Changed = true;
+                    // Deferred like every other structural edit. This one runs inside a
+                    // button's event rather than a menu callback, which is a different
+                    // moment and the same problem: the Repaint that follows would draw a
+                    // row the preceding Layout did not.
+                    var taken0 = new List<string>(NamesIn(src, array));
+                    Defer(() => target.Insert(at, BpFsmTemplates.Build(arrayKey, variants[0], taken0)));
                 }
                 else
                 {
@@ -327,10 +366,7 @@ namespace BluePrince.RoomTools.Editor
                         {
                             var v = variant;           // captured per iteration
                             menu.AddItem(new GUIContent(v), false, () =>
-                            {
-                                target.Insert(at, BpFsmTemplates.Build(arrayKey, v, taken));
-                                Queue();
-                            });
+                                Defer(() => target.Insert(at, BpFsmTemplates.Build(arrayKey, v, taken))));
                         }
                     }
                     else
@@ -356,11 +392,7 @@ namespace BluePrince.RoomTools.Editor
         private static void AddItem(GenericMenu menu, BpJsonNode target, int at,
                                     string label, string raw)
         {
-            menu.AddItem(new GUIContent(label), false, () =>
-            {
-                target.Insert(at, raw);
-                Queue();
-            });
+            menu.AddItem(new GUIContent(label), false, () => Defer(() => target.Insert(at, raw)));
         }
 
         /// <summary>
@@ -385,18 +417,14 @@ namespace BluePrince.RoomTools.Editor
                 if (EnsureCatalogue())
                 {
                     if (_pickerState == null) _pickerState = new AdvancedDropdownState();
-                    new BpFsmActionPicker(_pickerState, full =>
-                    {
-                        target.Insert(at, BpFsmActions.Build(full));
-                        Queue();
-                    }).Show(rect);
+                    new BpFsmActionPicker(_pickerState,
+                        full => Defer(() => target.Insert(at, BpFsmActions.Build(full)))).Show(rect);
                 }
                 else
                 {
                     // No catalogue: the type is the one field the importer insists on, so
                     // an empty one is left for the author to type rather than guessed.
-                    target.Insert(at, "{ \"type\": \"\", \"enabled\": true, \"params\": {} }");
-                    Queue();
+                    Defer(() => target.Insert(at, "{ \"type\": \"\", \"enabled\": true, \"params\": {} }"));
                 }
             }
 
@@ -454,20 +482,6 @@ namespace BluePrince.RoomTools.Editor
             return false;
         }
 
-        /// <summary>
-        /// Hand an insert made in a menu callback to the next pass.
-        ///
-        /// Runs LATER than the pass that opened the menu — see <see cref="_queued"/>.
-        /// Setting <see cref="Changed"/> here would be setting it after it was last read
-        /// and before it is next reset, which is to say never. The edit is already on the
-        /// tree; this leaves the flag that gets it written, and asks for the repaint that
-        /// will notice, rather than waiting for the next mouse move over the inspector.
-        /// </summary>
-        private static void Queue()
-        {
-            _queued = true;
-            if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
-        }
 
         /// <summary>
         /// A short identifier for an array item, so a list of states or actions reads as
