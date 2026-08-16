@@ -415,27 +415,29 @@ namespace BluePrince.RoomTools.Editor
         /// Load the catalogue once per domain. A failure is reported once and then
         /// remembered, so a missing file does not log on every repaint.
         /// </summary>
+        /// <summary>
+        /// The catalogue, loaded once per domain reload.
+        ///
+        /// NEVER PROMPTS. This runs from OnGUI, and opening a modal folder picker because
+        /// someone expanded a foldout would be hostile - so an unset install folder simply
+        /// leaves the picker unavailable and the reason is shown in the inspector, where
+        /// there is a button to fix it.
+        /// </summary>
         private static bool EnsureCatalogue()
         {
             if (BpFsmActions.Ready) return true;
             if (_catalogueTried) return false;
             _catalogueTried = true;
 
-            foreach (var guid in AssetDatabase.FindAssets("fsm-catalogue"))
+            if (BpCatalogueSource.TryLoad(false))
             {
-                var path = AssetDatabase.GUIDToAssetPath(guid);
-                var text = AssetDatabase.LoadAssetAtPath<TextAsset>(path);
-                if (text == null) continue;
-
-                string error;
-                if (BpFsmActions.Load(text.text, out error)) return true;
-                Debug.LogWarning("[RoomTools] " + path + " could not be read as an action " +
-                                 "catalogue: " + error);
+                if (BpCatalogueSource.Status == BpCatalogueStatus.Stale)
+                    Debug.LogWarning("[RoomTools] " + BpCatalogueSource.Detail);
+                return true;
             }
 
-            Debug.LogWarning("[RoomTools] no fsm-catalogue.json found, so the action picker " +
-                             "cannot offer types. Adding an action still works; you type the " +
-                             "type name yourself.");
+            Debug.LogWarning("[RoomTools] action picker unavailable: " + BpCatalogueSource.Detail +
+                             " Adding an action still works; you type the type name yourself.");
             return false;
         }
 

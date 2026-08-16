@@ -13,6 +13,8 @@ namespace BluePrince.RoomTools.Editor
         public string Deprecated;    // OURS, with the reason; null when we make no claim
         public List<string> FieldNames = new List<string>();
         public List<string> FieldTypes = new List<string>();
+        /// <summary>Ours, paraphrased, applied at load. Null where none is written yet.</summary>
+        public List<string> FieldTooltips = new List<string>();
     }
 
     /// <summary>
@@ -132,17 +134,52 @@ namespace BluePrince.RoomTools.Editor
             "HutongGames.PlayMaker.Actions.DebugFsmVariable",
         };
 
+        /// <summary>The game build the loaded catalogue was generated from.</summary>
+        public static string GeneratedFromVersion { get; private set; }
+
         /// <summary>
-        /// Parse the catalogue. Returns false and explains rather than throwing - a
-        /// missing or malformed catalogue should degrade the picker, not the inspector.
+        /// Size and timestamp of the GameAssembly.dll the catalogue was generated from.
+        /// Bytes is -1 when the generator could not stat it. Used only for staleness.
         /// </summary>
-        public static bool Load(string catalogueJson, out string error)
+        public static long GeneratedFromAssemblyBytes { get; private set; }
+        public static string GeneratedFromAssemblyUtc { get; private set; }
+
+        /// <summary>Drop everything, so the next load re-reads from disk.</summary>
+        public static void Unload()
         {
             _types.Clear();
             _byName.Clear();
+            GeneratedFromVersion = null;
+            GeneratedFromAssemblyBytes = -1;
+            GeneratedFromAssemblyUtc = null;
+        }
+
+        /// <summary>
+        /// Assemble the catalogue from its generated and authored halves. Returns false and
+        /// explains rather than throwing - a missing or malformed catalogue should degrade
+        /// the picker, not the inspector.
+        ///
+        /// Only <paramref name="catalogueJson"/> is required. The other three are optional
+        /// and each degrades in its own visible way: without uses every category sorts
+        /// alphabetically, without overrides fifteen actions land in `Uncategorized`, and
+        /// without tooltips fields simply have no help text.
+        ///
+        /// ── OURS IS APPLIED HERE, NOT BAKED IN ───────────────────────────────────
+        ///
+        /// The generated half holds nothing we wrote, which is what lets a game patch
+        /// regenerate it wholesale without a merge step and without any risk to authoring
+        /// work. The cost is this function; the alternative was a tool that had to refuse
+        /// to overwrite its own output.
+        /// </summary>
+        public static bool Load(string catalogueJson, string usesJson,
+                                string overridesJson, string tooltipsJson, out string error)
+        {
+            Unload();
 
             var root = BpJson.Parse(catalogueJson, out error);
             if (root == null) return false;
+
+            ReadMeta(root, catalogueJson);
 
             var actions = root.Get("actions");
             if (actions == null || actions.Keys == null)
@@ -156,9 +193,6 @@ namespace BluePrince.RoomTools.Editor
                 var t = new BpActionType { FullName = full };
                 var dot = full.LastIndexOf('.');
                 t.ShortName = dot >= 0 && dot < full.Length - 1 ? full.Substring(dot + 1) : full;
-
-                var uses = entry.Get("uses");
-                if (uses != null) int.TryParse(uses.Raw(catalogueJson), out t.Uses);
 
                 var cat = entry.Get("category");
                 if (cat != null) t.Category = BpJson.Unquote(cat.Raw(catalogueJson));
@@ -178,15 +212,132 @@ namespace BluePrince.RoomTools.Editor
                         if (n == null || ty == null) continue;
                         t.FieldNames.Add(BpJson.Unquote(n.Raw(catalogueJson)));
                         t.FieldTypes.Add(BpJson.Unquote(ty.Raw(catalogueJson)));
+                        t.FieldTooltips.Add(null);
                     }
 
                 _types.Add(t);
                 _byName[full] = t;
             }
 
+            ApplyUses(usesJson);
+            ApplyOverrides(overridesJson);
+            ApplyTooltips(tooltipsJson);
+
             _types.Sort((a, b) => b.Uses.CompareTo(a.Uses));
             error = null;
             return true;
+        }
+
+        // ── the authored halves, layered on top ──────────────────────────────────
+
+        private static void ReadMeta(BpJsonNode root, string src)
+        {
+            GeneratedFromAssemblyBytes = -1;
+            var meta = root.Get("_meta");
+            if (meta == null) return;
+
+            var v = meta.Get("gameVersion");
+            if (v != null) GeneratedFromVersion = BpJson.Unquote(v.Raw(src));
+
+            var b = meta.Get("gameAssemblyBytes");
+            if (b != null)
+            {
+                long parsed;
+                if (long.TryParse(b.Raw(src), out parsed)) GeneratedFromAssemblyBytes = parsed;
+            }
+
+            var u = meta.Get("gameAssemblyUtc");
+            if (u != null) GeneratedFromAssemblyUtc = BpJson.Unquote(u.Raw(src));
+        }
+
+        /// <summary>
+        /// Usage counts, from the plugin's separate observation file.
+        ///
+        /// A count for a type the catalogue does not contain is IGNORED rather than treated
+        /// as an error: the two files are written at different moments, and a uses file
+        /// left over from a previous game build can legitimately name actions that no
+        /// longer exist.
+        /// </summary>
+        private static void ApplyUses(string usesJson)
+        {
+            if (string.IsNullOrEmpty(usesJson)) return;
+            string err;
+            var root = BpJson.Parse(usesJson, out err);
+            if (root == null) return;
+
+            var uses = root.Get("uses");
+            if (uses == null || uses.Keys == null) return;
+
+            for (var i = 0; i < uses.Keys.Count; i++)
+            {
+                BpActionType t;
+                if (!_byName.TryGetValue(uses.Keys[i], out t)) continue;
+                int n;
+                if (int.TryParse(uses.Children[i].Raw(usesJson), out n)) t.Uses = n;
+            }
+        }
+
+        /// <summary>
+        /// Our category assignments and deprecation notes.
+        ///
+        /// `deprecated` is deliberately a DIFFERENT field from `obsolete`. That one is
+        /// PlayMaker's own [Obsolete] attribute, harvested from the build; this is our
+        /// judgement. Merging them would let our opinion be read as the vendor's - and
+        /// since not one of the game's own actions carries the attribute, every note here
+        /// would have been misattributed.
+        /// </summary>
+        private static void ApplyOverrides(string overridesJson)
+        {
+            if (string.IsNullOrEmpty(overridesJson)) return;
+            string err;
+            var root = BpJson.Parse(overridesJson, out err);
+            if (root == null) return;
+
+            Section(root.Get("categories"), overridesJson, (t, value) => t.Category = value);
+            Section(root.Get("deprecated"), overridesJson, (t, value) => t.Deprecated = value);
+        }
+
+        private static void ApplyTooltips(string tooltipsJson)
+        {
+            if (string.IsNullOrEmpty(tooltipsJson)) return;
+            string err;
+            var root = BpJson.Parse(tooltipsJson, out err);
+            if (root == null) return;
+
+            var byAction = root.Get("tooltips");
+            if (byAction == null || byAction.Keys == null) return;
+
+            for (var i = 0; i < byAction.Keys.Count; i++)
+            {
+                BpActionType t;
+                if (!_byName.TryGetValue(byAction.Keys[i], out t)) continue;
+
+                var fields = byAction.Children[i];
+                if (fields.Keys == null) continue;
+                for (var f = 0; f < fields.Keys.Count; f++)
+                {
+                    var at = t.FieldNames.IndexOf(fields.Keys[f]);
+                    if (at < 0) continue;
+                    t.FieldTooltips[at] = BpJson.Unquote(fields.Children[f].Raw(tooltipsJson));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Walk one string-valued map of full action name to value, skipping the "_"-
+        /// prefixed keys the overrides file uses to explain itself where the rows are.
+        /// </summary>
+        private static void Section(BpJsonNode section, string src, System.Action<BpActionType, string> set)
+        {
+            if (section == null || section.Keys == null) return;
+            for (var i = 0; i < section.Keys.Count; i++)
+            {
+                var key = section.Keys[i];
+                if (string.IsNullOrEmpty(key) || key[0] == '_') continue;
+                BpActionType t;
+                if (!_byName.TryGetValue(key, out t)) continue;
+                set(t, BpJson.Unquote(section.Children[i].Raw(src)));
+            }
         }
 
         /// <summary>

@@ -35,8 +35,6 @@ namespace BluePrince.RoomTools.Editor
     /// </summary>
     public static class GameSettingsSync
     {
-        private const string GamePathKey = "BluePrince.RoomTools.GameRoot";
-
         // Unity's own first three layers, present in every project ever made. Used as
         // the structural anchor below, so the search depends on nothing game-specific.
         private static readonly string[] BuiltinLayers = { "Default", "TransparentFX", "Ignore Raycast" };
@@ -44,23 +42,19 @@ namespace BluePrince.RoomTools.Editor
         [MenuItem("Blue Prince/Sync Tags and Layers from Game")]
         public static void Sync()
         {
-            var root = EditorPrefs.GetString(GamePathKey, "");
-            if (string.IsNullOrEmpty(root) || !Directory.Exists(root))
-            {
-                root = EditorUtility.OpenFolderPanel(
-                    "Select the Blue Prince install folder (the one containing the .exe)", root, "");
-                if (string.IsNullOrEmpty(root)) return;
-                EditorPrefs.SetString(GamePathKey, root);
-            }
+            // Shared with the catalogue loader: one remembered install folder, validated
+            // by the presence of *_Data/globalgamemanagers rather than by its name.
+            var root = BpGameRoot.Resolve(true);
+            if (string.IsNullOrEmpty(root)) return;
 
             string file;
-            if (!TryFindGlobalGameManagers(root, out file))
+            if (!BpGameRoot.TryGlobalGameManagers(root, out file))
             {
                 EditorUtility.DisplayDialog("Blue Prince Room Tools",
                     "No '<game>_Data/globalgamemanagers' under:\n\n" + root +
                     "\n\nPick the folder containing the game executable.",
                     "OK");
-                EditorPrefs.DeleteKey(GamePathKey);
+                BpGameRoot.Forget();
                 return;
             }
 
@@ -107,16 +101,6 @@ namespace BluePrince.RoomTools.Editor
 
         // ── locating the file ────────────────────────────────────────────────
 
-        private static bool TryFindGlobalGameManagers(string root, out string file)
-        {
-            file = null;
-            foreach (var dir in Directory.GetDirectories(root, "*_Data"))
-            {
-                var candidate = Path.Combine(dir, "globalgamemanagers");
-                if (File.Exists(candidate)) { file = candidate; return true; }
-            }
-            return false;
-        }
 
         // ── parsing ──────────────────────────────────────────────────────────
 

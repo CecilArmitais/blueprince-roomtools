@@ -1,0 +1,12 @@
+{
+ "_note": "HAND-WRITTEN, AND OURS. Applied by the editor when it loads the catalogue, never merged into it - the generated catalogue holds game-derived fact only, so regenerating it after a game patch cannot touch anything written here.",
+
+ "_paraphrase": "PlayMaker ships tooltip text of its own. It is HutongGames' content and is never read, never written to disk, and never redistributed - the harvester does not even look at the attribute. Everything below is written from scratch against what the field actually does. Do not paste theirs.",
+
+ "_shape": "tooltips: { \"<full action type name>\": { \"<field name>\": \"<our text>\" } }. Entries naming an action or field that no longer exists are ignored, so a game update cannot break loading; they simply stop applying.",
+
+ "_status": "Empty. Written action by action alongside the descriptor overlay, starting with the shortlist in BpFsmActions.Common - those are the ones an author meets first.",
+
+ "tooltips": {
+ }
+}
