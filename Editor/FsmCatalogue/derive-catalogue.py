@@ -28,7 +28,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHIPPED = os.path.join(HERE, "fsm-catalogue.json")
-OVERRIDES = os.path.join(HERE, "category-overrides.json")
+OVERRIDES = os.path.join(HERE, "catalogue-overrides.json")
 
 NOTE = ("Editor-only authoring data. NEVER shipped in a bundle: the game already owns "
         "these templates and action types, so this exists only to drive the inspector. "
@@ -64,14 +64,18 @@ def main():
 
     # Hand-authored category assignments. Keys starting with "_" are commentary,
     # so the file can explain each group where the rows are rather than elsewhere.
-    overrides = {}
+    overrides, deprecated = {}, {}
     if os.path.exists(OVERRIDES):
-        overrides = {k: v for k, v in load(OVERRIDES).get("categories", {}).items()
+        raw = load(OVERRIDES)
+        overrides = {k: v for k, v in raw.get("categories", {}).items()
                      if not k.startswith("_")}
+        deprecated = {k: v for k, v in raw.get("deprecated", {}).items()
+                      if not k.startswith("_")}
 
     carried = tooltips_of(old)
     landed, lost = 0, []
     applied, replaced, stale = 0, [], []
+    contradicted = []
 
     actions = {}
     for name, body in dump.get("actions", {}).items():
@@ -85,6 +89,14 @@ def main():
                 replaced.append((name, entry["category"], overrides[name]))
             entry["category"] = overrides[name]
             applied += 1
+
+        # OURS, and deliberately a different key from `obsolete`. That one is
+        # PlayMaker's [Obsolete] attribute, harvested; this is our judgement, and
+        # conflating them would let our opinion masquerade as the vendor's.
+        if name in deprecated:
+            entry["deprecated"] = deprecated[name]
+            if body.get("uses", 0) > 0:
+                contradicted.append((name, body["uses"]))
         if body.get("obsolete"):
             entry["obsolete"] = True
 
@@ -104,7 +116,8 @@ def main():
     # An override naming an action that no longer exists is a row someone has to
     # delete. Reported, not fatal: unlike a tooltip it costs nothing but clutter,
     # and refusing to write over it would block every later harvest.
-    stale = sorted(k for k in overrides if k not in actions)
+    stale = sorted(set(k for k in overrides if k not in actions)
+                   | set(k for k in deprecated if k not in actions))
 
     # Refuse rather than lose. A tooltip with nowhere to land means the field or
     # the action disappeared from the library, which a human should see.
@@ -143,10 +156,18 @@ def main():
     print("  categories   %d top-level, %d uncategorised action(s)"
           % (len(cats), sum(1 for b in actions.values() if "category" not in b)))
     print("  overrides    %d of %d applied" % (applied, len(overrides)))
+    print("  deprecated   %d marked (ours; %d carry PlayMaker's [Obsolete])"
+          % (sum(1 for b in actions.values() if "deprecated" in b),
+             sum(1 for b in actions.values() if b.get("obsolete"))))
     for name, was, now in replaced:
         print("      REPLACED %s: %s -> %s" % (name, was, now))
     for name in stale:
         print("      STALE ROW - no such action, override ignored: %s" % name)
+    # Every deprecation here rests on "no call sites". A harvest that finds one is
+    # the evidence against, and it must not pass silently.
+    for name, uses in contradicted:
+        print("      CONTRADICTED - marked deprecated but used %d time(s): %s"
+              % (uses, name))
     print("  obsolete     %d (%d of them used in-game, so still pickable)"
           % (sum(1 for b in actions.values() if b.get("obsolete")),
              sum(1 for b in actions.values() if b.get("obsolete") and b["uses"] > 0)))

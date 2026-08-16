@@ -94,7 +94,7 @@ foreach (var f in Resources.FindObjectsOfTypeAll<PlayMakerFSM>()) {
         }
     }
 }
-var usedTypes = counts.Count;
+var fsmOnlyTypes = counts.Count;   // before templates are folded in, for the summary
 
 // ── 2. the library itself, across every loaded assembly ──────────────────────
 var baseT = Il2CppInterop.Runtime.Il2CppType.Of<HutongGames.PlayMaker.FsmStateAction>();
@@ -124,11 +124,32 @@ j.Append("{\n  \"note\": \"LOCAL REFERENCE DUMP - contains PlayMaker's own toolt
 j.Append("Do not commit or ship. Derive the shipped catalogue with derive-catalogue.py.\",\n");
 
 // ── 3. templates ─────────────────────────────────────────────────────────────
+//
+// COUNTED, NOT JUST NAMED. This used to record template names and never look inside
+// one, which hid 1104 action occurrences across 94 types from `uses` - an action used
+// only in a reusable template read as 0, indistinguishable from one nobody ever wrote.
+// Templates are call sites like any other.
 j.Append("  \"templates\": [");
 var tf = true;
+var templateActions = 0;
 foreach (var tpl in Resources.FindObjectsOfTypeAll<FsmTemplate>()) {
     if (!tf) j.Append(", ");
     j.Append(esc(tpl.name)); tf = false;
+
+    if (tpl.fsm == null || tpl.fsm.States == null) continue;
+    var tstates = tpl.fsm.States;
+    for (var s = 0; s < tstates.Length; s++) {
+        if (tstates[s] == null || tstates[s].Actions == null) continue;
+        for (var i = 0; i < tstates[s].Actions.Length; i++) {
+            if (tstates[s].Actions[i] == null) continue;
+            var t = tstates[s].Actions[i].GetIl2CppType();
+            if (t == null) continue;
+            var n = t.FullName;
+            templateActions++;
+            if (counts.ContainsKey(n)) counts[n] = counts[n] + 1;
+            else { counts[n] = 1; if (!typeObj.ContainsKey(n)) typeObj[n] = t; }
+        }
+    }
 }
 j.Append("],\n  \"actions\": {\n");
 
@@ -239,6 +260,7 @@ System.IO.File.WriteAllText(path, j.ToString());
 
 "wrote " + j.Length + " chars -> " + path
   + "\n  assemblies scanned " + scanned + ", skipped " + skipped
-  + "\n  action types " + typeObj.Count + "  (of which used in-game " + usedTypes + ")"
+  + "\n  action types " + typeObj.Count + "  (used in-game " + counts.Count
+  + "; " + fsmOnlyTypes + " from FSMs, " + templateActions + " occurrences added by templates)"
   + "\n  with category " + withCat + ", obsolete " + obsoleteCount + " (used: " + obsoleteUsed + ")"
   + "\n  fields " + fieldCount + ", tooltips " + tipCount + ", uiHints " + hintCount + ", required " + reqCount

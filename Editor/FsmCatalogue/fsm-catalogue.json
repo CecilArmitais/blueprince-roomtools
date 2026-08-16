@@ -40,7 +40,7 @@
  ],
  "actions": {
   "HutongGames.PlayMaker.Actions.GetOwner": {
-   "uses": 2749,
+   "uses": 2770,
    "category": "GameObject",
    "fields": [
     {
@@ -53,7 +53,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetFsmGameObject": {
-   "uses": 12444,
+   "uses": 12506,
    "category": "StateMachine",
    "fields": [
     {
@@ -90,7 +90,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetFsmGameObject": {
-   "uses": 3382,
+   "uses": 3392,
    "category": "StateMachine",
    "fields": [
     {
@@ -125,7 +125,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SendEvent": {
-   "uses": 20485,
+   "uses": 20583,
    "category": "StateMachine",
    "fields": [
     {
@@ -200,7 +200,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ArrayListCount": {
-   "uses": 161,
+   "uses": 162,
    "category": "ArrayMaker/ArrayList",
    "fields": [
     {
@@ -223,7 +223,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetIntValue": {
-   "uses": 1098,
+   "uses": 1099,
    "category": "Math",
    "fields": [
     {
@@ -282,7 +282,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ArrayListRemove": {
-   "uses": 2932,
+   "uses": 2938,
    "category": "ArrayMaker/ArrayList",
    "fields": [
     {
@@ -311,7 +311,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.IntCompare": {
-   "uses": 6448,
+   "uses": 6460,
    "category": "Logic",
    "fields": [
     {
@@ -349,7 +349,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetName": {
-   "uses": 1562,
+   "uses": 1575,
    "category": "GameObject",
    "fields": [
     {
@@ -407,7 +407,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.FindChild": {
-   "uses": 1841,
+   "uses": 1871,
    "category": "GameObject",
    "fields": [
     {
@@ -432,7 +432,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.PmtSpawn": {
-   "uses": 4717,
+   "uses": 4718,
    "category": "Path-o-logical/Pool Manager 2",
    "fields": [
     {
@@ -479,7 +479,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ArrayListAdd": {
-   "uses": 4196,
+   "uses": 4209,
    "category": "ArrayMaker/ArrayList",
    "fields": [
     {
@@ -514,7 +514,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.iTweenRotateTo": {
-   "uses": 1418,
+   "uses": 1466,
    "category": "iTween",
    "fields": [
     {
@@ -596,7 +596,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.PlayRandomSound": {
-   "uses": 404,
+   "uses": 412,
    "category": "Audio",
    "fields": [
     {
@@ -635,7 +635,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetChild": {
-   "uses": 1820,
+   "uses": 1871,
    "category": "GameObject",
    "fields": [
     {
@@ -665,7 +665,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.PlaySound": {
-   "uses": 1921,
+   "uses": 1937,
    "category": "Audio",
    "fields": [
     {
@@ -694,7 +694,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetFsmBool": {
-   "uses": 4186,
+   "uses": 4215,
    "category": "StateMachine",
    "fields": [
     {
@@ -731,7 +731,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.BoolTest": {
-   "uses": 9062,
+   "uses": 9118,
    "category": "Logic",
    "fields": [
     {
@@ -759,7 +759,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.MousePickEvent": {
-   "uses": 16244,
+   "uses": 16293,
    "category": "Input",
    "fields": [
     {
@@ -816,7 +816,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetFsmInt": {
-   "uses": 17870,
+   "uses": 17938,
    "category": "StateMachine",
    "fields": [
     {
@@ -852,7 +852,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ArrayListContains": {
-   "uses": 3550,
+   "uses": 3567,
    "category": "ArrayMaker/ArrayList",
    "fields": [
     {
@@ -900,7 +900,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetFsmBool": {
-   "uses": 4411,
+   "uses": 4422,
    "category": "StateMachine",
    "fields": [
     {
@@ -936,7 +936,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.NextFrameEvent": {
-   "uses": 389,
+   "uses": 395,
    "category": "StateMachine",
    "fields": [
     {
@@ -948,7 +948,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetFsmFloat": {
-   "uses": 1219,
+   "uses": 1224,
    "category": "StateMachine",
    "fields": [
     {
@@ -984,7 +984,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ActivateGameObject": {
-   "uses": 17810,
+   "uses": 17840,
    "category": "GameObject",
    "fields": [
     {
@@ -1017,7 +1017,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.Wait": {
-   "uses": 11435,
+   "uses": 11484,
    "category": "Time",
    "fields": [
     {
@@ -1039,7 +1039,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetRotation": {
-   "uses": 312,
+   "uses": 313,
    "category": "Transform",
    "fields": [
     {
@@ -1091,7 +1091,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetParent": {
-   "uses": 2153,
+   "uses": 2184,
    "category": "GameObject",
    "fields": [
     {
@@ -1109,7 +1109,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.FloatCompare": {
-   "uses": 4584,
+   "uses": 4612,
    "category": "Logic",
    "fields": [
     {
@@ -1153,7 +1153,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetFsmString": {
-   "uses": 1404,
+   "uses": 1411,
    "category": "StateMachine",
    "fields": [
     {
@@ -1190,7 +1190,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.StringCompare": {
-   "uses": 4396,
+   "uses": 4421,
    "category": "Logic",
    "fields": [
     {
@@ -1229,7 +1229,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.FindClosest": {
-   "uses": 2208,
+   "uses": 2232,
    "category": "GameObject",
    "fields": [
     {
@@ -1275,7 +1275,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.DestroyObject": {
-   "uses": 622,
+   "uses": 625,
    "category": "GameObject",
    "fields": [
     {
@@ -1298,7 +1298,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.FindClosest2": {
-   "uses": 10,
+   "uses": 11,
    "category": "GameObject",
    "fields": [
     {
@@ -1355,7 +1355,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetFsmInt": {
-   "uses": 4427,
+   "uses": 4441,
    "category": "StateMachine",
    "fields": [
     {
@@ -1392,7 +1392,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetDistance": {
-   "uses": 1031,
+   "uses": 1038,
    "category": "GameObject",
    "fields": [
     {
@@ -1422,7 +1422,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.FloatOperator": {
-   "uses": 737,
+   "uses": 743,
    "category": "Math",
    "fields": [
     {
@@ -1457,7 +1457,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.RandomFloat": {
-   "uses": 1032,
+   "uses": 1038,
    "category": "Math",
    "fields": [
     {
@@ -1482,7 +1482,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetBoolValue": {
-   "uses": 2739,
+   "uses": 2762,
    "category": "Math",
    "fields": [
     {
@@ -1506,7 +1506,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.HasChild": {
-   "uses": 190,
+   "uses": 192,
    "category": "GameObject",
    "fields": [
     {
@@ -1552,7 +1552,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.RandomInt": {
-   "uses": 476,
+   "uses": 478,
    "category": "Math",
    "fields": [
     {
@@ -1587,7 +1587,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.IntAdd": {
-   "uses": 1778,
+   "uses": 1780,
    "category": "Math",
    "fields": [
     {
@@ -1611,7 +1611,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ActivateChildren": {
-   "uses": 594,
+   "uses": 603,
    "category": "GameObject",
    "fields": [
     {
@@ -1639,7 +1639,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GameObjectIsNull": {
-   "uses": 303,
+   "uses": 305,
    "category": "Logic",
    "fields": [
     {
@@ -1673,7 +1673,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetFsmFloat": {
-   "uses": 466,
+   "uses": 468,
    "category": "StateMachine",
    "fields": [
     {
@@ -1710,7 +1710,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.IsDoorLockedAction": {
-   "uses": 8,
+   "uses": 9,
    "category": "Input",
    "fields": [
     {
@@ -1868,7 +1868,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetRotation": {
-   "uses": 635,
+   "uses": 638,
    "category": "Transform",
    "fields": [
     {
@@ -2025,7 +2025,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetParent": {
-   "uses": 933,
+   "uses": 935,
    "category": "GameObject",
    "fields": [
     {
@@ -2307,7 +2307,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.setTextmeshProText": {
-   "uses": 1756,
+   "uses": 1759,
    "category": "TextMesh Pro Basic",
    "fields": [
     {
@@ -2330,7 +2330,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.CameraFadeOut": {
-   "uses": 300,
+   "uses": 301,
    "category": "Camera",
    "fields": [
     {
@@ -2359,7 +2359,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.CameraFadeIn": {
-   "uses": 312,
+   "uses": 313,
    "category": "Camera",
    "fields": [
     {
@@ -2479,7 +2479,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SendRandomEvent": {
-   "uses": 1305,
+   "uses": 1306,
    "category": "StateMachine",
    "fields": [
     {
@@ -2501,7 +2501,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.AudioPlay": {
-   "uses": 921,
+   "uses": 923,
    "category": "Audio",
    "fields": [
     {
@@ -2673,7 +2673,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.NextFrameEventAdvance": {
-   "uses": 392,
+   "uses": 394,
    "category": "StateMachine",
    "fields": [
     {
@@ -2714,7 +2714,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetMaterial": {
-   "uses": 2667,
+   "uses": 2703,
    "category": "Material",
    "fields": [
     {
@@ -2905,7 +2905,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.TriggerEvent": {
-   "uses": 3590,
+   "uses": 3598,
    "category": "Physics",
    "fields": [
     {
@@ -2938,7 +2938,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.DotweenMoveTransformTo": {
-   "uses": 792,
+   "uses": 798,
    "category": "Dotween Actions",
    "fields": [
     {
@@ -3112,7 +3112,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.DotweenRotateTransformTo": {
-   "uses": 1258,
+   "uses": 1260,
    "category": "Dotween Actions",
    "fields": [
     {
@@ -3280,7 +3280,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetAudioVolume": {
-   "uses": 114,
+   "uses": 115,
    "category": "Audio",
    "fields": [
     {
@@ -3303,7 +3303,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.AudioFadeIn": {
-   "uses": 68,
+   "uses": 71,
    "category": "Audio",
    "fields": [
     {
@@ -3339,7 +3339,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.AudioFadeOut": {
-   "uses": 72,
+   "uses": 78,
    "category": "Audio",
    "fields": [
     {
@@ -3368,7 +3368,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ConvertStringToFloat": {
-   "uses": 4,
+   "uses": 6,
    "category": "Convert",
    "fields": [
     {
@@ -3393,7 +3393,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ArrayListGet": {
-   "uses": 662,
+   "uses": 663,
    "category": "ArrayMaker/ArrayList",
    "fields": [
     {
@@ -3598,7 +3598,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.IsActive": {
-   "uses": 255,
+   "uses": 259,
    "category": "GameObject",
    "fields": [
     {
@@ -3830,7 +3830,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.StringContains": {
-   "uses": 518,
+   "uses": 530,
    "category": "Logic",
    "fields": [
     {
@@ -4006,7 +4006,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetLayerRecursive": {
-   "uses": 1289,
+   "uses": 1290,
    "category": "GameObject",
    "fields": [
     {
@@ -4129,7 +4129,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetMesh": {
-   "uses": 783,
+   "uses": 784,
    "category": "Meshes",
    "fields": [
     {
@@ -4152,7 +4152,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetStringValue": {
-   "uses": 326,
+   "uses": 327,
    "category": "String",
    "fields": [
     {
@@ -4236,7 +4236,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ArrayListGetNext": {
-   "uses": 258,
+   "uses": 260,
    "category": "ArrayMaker/ArrayList",
    "fields": [
     {
@@ -4297,7 +4297,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ArrayListClear": {
-   "uses": 417,
+   "uses": 419,
    "category": "ArrayMaker/ArrayList",
    "fields": [
     {
@@ -4314,7 +4314,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ArrayListFindGameObjectsByTag": {
-   "uses": 216,
+   "uses": 218,
    "category": "ArrayMaker/ArrayList",
    "fields": [
     {
@@ -4336,7 +4336,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ArrayListSortGameObjectByDistance": {
-   "uses": 216,
+   "uses": 218,
    "category": "ArrayMaker/ArrayList",
    "fields": [
     {
@@ -4398,7 +4398,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ConvertStringToInt": {
-   "uses": 150,
+   "uses": 153,
    "category": "Convert",
    "fields": [
     {
@@ -4423,7 +4423,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.iTweenMoveTo": {
-   "uses": 587,
+   "uses": 589,
    "category": "iTween",
    "fields": [
     {
@@ -4775,7 +4775,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.FindGameObject": {
-   "uses": 19,
+   "uses": 20,
    "category": "GameObject",
    "fields": [
     {
@@ -4799,7 +4799,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SendEventByName": {
-   "uses": 293,
+   "uses": 296,
    "category": "StateMachine",
    "fields": [
     {
@@ -5073,7 +5073,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ArrayListSet": {
-   "uses": 61,
+   "uses": 63,
    "category": "ArrayMaker/ArrayList",
    "fields": [
     {
@@ -5148,7 +5148,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.Rotate": {
-   "uses": 357,
+   "uses": 360,
    "category": "Transform",
    "fields": [
     {
@@ -5346,7 +5346,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.ConvertStringCase": {
-   "uses": 52,
+   "uses": 53,
    "category": "String",
    "fields": [
     {
@@ -5499,7 +5499,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetMaterialTexture": {
-   "uses": 862,
+   "uses": 872,
    "category": "Material",
    "fields": [
     {
@@ -6074,7 +6074,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.DotweenScaleTransformTo": {
-   "uses": 180,
+   "uses": 185,
    "category": "Dotween Actions",
    "fields": [
     {
@@ -7022,7 +7022,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.TextureCompare": {
-   "uses": 184,
+   "uses": 188,
    "category": "Logic",
    "fields": [
     {
@@ -7267,7 +7267,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetFsmTexture": {
-   "uses": 484,
+   "uses": 493,
    "category": "StateMachine",
    "fields": [
     {
@@ -7649,7 +7649,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.IntSubtract": {
-   "uses": 24,
+   "uses": 25,
    "category": "Math",
    "fields": [
     {
@@ -7858,7 +7858,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.iTweenScaleFrom": {
-   "uses": 372,
+   "uses": 374,
    "category": "iTween",
    "fields": [
     {
@@ -8107,7 +8107,7 @@
    ]
   },
   "HutongGames.PlayMaker.ActionsInternal.Header": {
-   "uses": 220,
+   "uses": 225,
    "category": "PlayMakerInternal",
    "fields": [
     {
@@ -8124,7 +8124,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SetTextureValue": {
-   "uses": 1263,
+   "uses": 1291,
    "category": "Material",
    "fields": [
     {
@@ -8148,7 +8148,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.CreateObject": {
-   "uses": 46,
+   "uses": 47,
    "category": "GameObject",
    "fields": [
     {
@@ -8186,7 +8186,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetChildNum": {
-   "uses": 46,
+   "uses": 47,
    "category": "GameObject",
    "fields": [
     {
@@ -8211,7 +8211,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.GetLayer": {
-   "uses": 44,
+   "uses": 45,
    "category": "GameObject",
    "fields": [
     {
@@ -8235,7 +8235,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.FurySdkCheckPlatformId": {
-   "uses": 195,
+   "uses": 199,
    "category": "FurySDK",
    "fields": [
     {
@@ -8257,7 +8257,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.IsUsingTextlessAction": {
-   "uses": 54,
+   "uses": 55,
    "category": "BluePrince",
    "fields": [
     {
@@ -8946,7 +8946,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.DotweenPathTransformTo": {
-   "uses": 32,
+   "uses": 33,
    "category": "Dotween Actions",
    "fields": [
     {
@@ -9316,7 +9316,7 @@
    ]
   },
   "HutongGames.PlayMaker.Actions.SelectableIsSelectedAction": {
-   "uses": 72,
+   "uses": 74,
    "category": "Selectables",
    "fields": [
     {
@@ -13118,6 +13118,7 @@
   "WaitForRoomLoaded": {
    "uses": 0,
    "category": "BluePrince",
+   "deprecated": "no call sites, and no fields to configure",
    "fields": []
   },
   "Game.Scripts.CustomPlayMakerActions.ArrayListCompare": {
@@ -50586,6 +50587,7 @@
   "HutongGames.PlayMaker.Actions.BP_ActivateScene": {
    "uses": 0,
    "category": "BluePrince",
+   "deprecated": "no call sites; AddressableSceneLoader has no live instances",
    "fields": [
     {
      "name": "addressableSceneLoader",
@@ -50602,6 +50604,7 @@
   "HutongGames.PlayMaker.Actions.BP_LoadRoom": {
    "uses": 0,
    "category": "BluePrince",
+   "deprecated": "no call sites; the room path in use is BroadcastOuterRoomSpawn",
    "fields": [
     {
      "name": "addressablePrefabLoader",
@@ -50639,6 +50642,7 @@
   "HutongGames.PlayMaker.Actions.BP_PlayerDataGet": {
    "uses": 0,
    "category": "BluePrince",
+   "deprecated": "no call sites; the shipped save path is Easy Save 3",
    "fields": [
     {
      "name": "playerData",
@@ -50664,6 +50668,7 @@
   "HutongGames.PlayMaker.Actions.BP_PlayerDataSet": {
    "uses": 0,
    "category": "BluePrince",
+   "deprecated": "no call sites; the shipped save path is Easy Save 3",
    "fields": [
     {
      "name": "playerData",
@@ -50687,6 +50692,7 @@
   "HutongGames.PlayMaker.Actions.BP_ReloadScene": {
    "uses": 0,
    "category": "BluePrince",
+   "deprecated": "no call sites",
    "fields": [
     {
      "name": "reference",
@@ -50698,6 +50704,7 @@
   "HutongGames.PlayMaker.Actions.BP_SceneLoaded": {
    "uses": 0,
    "category": "BluePrince",
+   "deprecated": "no call sites; AddressableSceneLoader has no live instances",
    "fields": [
     {
      "name": "addressableSceneLoader",
@@ -50730,6 +50737,7 @@
   "HutongGames.PlayMaker.Actions.BP_VideoTextWriterPlay": {
    "uses": 0,
    "category": "BluePrince",
+   "deprecated": "no call sites; no VideoTextWriter component is live",
    "fields": [
     {
      "name": "gameObject",
@@ -50759,6 +50767,7 @@
   "HutongGames.PlayMaker.Actions.BP_VideoTextWriterStop": {
    "uses": 0,
    "category": "BluePrince",
+   "deprecated": "no call sites; no VideoTextWriter component is live",
    "fields": [
     {
      "name": "gameObject",

@@ -9,7 +9,8 @@ namespace BluePrince.RoomTools.Editor
         public string ShortName;     // SendEvent
         public int Uses;             // occurrences measured across the game; 0 is normal
         public string Category;      // PlayMaker's own, already a path: "ArrayMaker/ArrayList"
-        public bool Obsolete;        // deprecated by PlayMaker
+        public bool Obsolete;        // PlayMaker's [Obsolete] attribute, harvested
+        public string Deprecated;    // OURS, with the reason; null when we make no claim
         public List<string> FieldNames = new List<string>();
         public List<string> FieldTypes = new List<string>();
     }
@@ -163,6 +164,9 @@ namespace BluePrince.RoomTools.Editor
                 if (cat != null) t.Category = BpJson.Unquote(cat.Raw(catalogueJson));
 
                 t.Obsolete = entry.Get("obsolete") != null;
+
+                var dep = entry.Get("deprecated");
+                if (dep != null) t.Deprecated = BpJson.Unquote(dep.Raw(catalogueJson));
 
                 var fields = entry.Get("fields");
                 if (fields != null && fields.Children != null)

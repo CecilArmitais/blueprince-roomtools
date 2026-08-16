@@ -72,7 +72,9 @@ namespace BluePrince.RoomTools.Editor
             {
                 int idx;
                 if (!indexOf.TryGetValue(BpFsmActions.Common[i], out idx)) continue;
-                common.AddChild(new AdvancedDropdownItem(all[idx].ShortName) { id = idx });
+                // Label() here too, so a shortlist entry that later acquires a mark says
+                // so rather than hiding behind its promotion.
+                common.AddChild(new AdvancedDropdownItem(Label(all[idx])) { id = idx });
                 inCommon++;
             }
             if (inCommon > 0) root.AddChild(common);
@@ -105,7 +107,9 @@ namespace BluePrince.RoomTools.Editor
                 bucket.Sort((x, y) =>
                 {
                     var a = all[x]; var b = all[y];
-                    if (a.Obsolete != b.Obsolete) return a.Obsolete ? 1 : -1;
+                    var ad = a.Obsolete || a.Deprecated != null;
+                    var bd = b.Obsolete || b.Deprecated != null;
+                    if (ad != bd) return ad ? 1 : -1;
                     if (a.Uses != b.Uses) return b.Uses.CompareTo(a.Uses);
                     return string.Compare(a.ShortName, b.ShortName,
                                           StringComparison.OrdinalIgnoreCase);
@@ -115,10 +119,31 @@ namespace BluePrince.RoomTools.Editor
                 for (var i = 0; i < bucket.Count; i++)
                 {
                     var t = all[bucket[i]];
-                    parent.AddChild(new AdvancedDropdownItem(t.ShortName) { id = bucket[i] });
+                    parent.AddChild(new AdvancedDropdownItem(Label(t)) { id = bucket[i] });
                 }
             }
             return root;
+        }
+
+        /// <summary>
+        /// How an entry reads in the menu.
+        ///
+        /// TWO DIFFERENT CLAIMS, MARKED DIFFERENTLY. `obsolete` is PlayMaker's own
+        /// [Obsolete] attribute, harvested from the build - all 23 are stock legacy
+        /// (Movie*, Substance*, GUITexture*). `deprecated` is OURS, from
+        /// catalogue-overrides.json, and today covers nine Blue Prince actions with no
+        /// call sites anywhere in 12,036 FSMs or 36 templates.
+        ///
+        /// "(unused)" rather than "(deprecated)" on purpose. The evidence is that nothing
+        /// in this game calls them, not that anyone retired them - the helper types they
+        /// need all still exist, and content streamed in later is not visible to the
+        /// harvest. The label should claim what was measured.
+        /// </summary>
+        private static string Label(BpActionType t)
+        {
+            if (t.Obsolete) return t.ShortName + "  (obsolete)";
+            if (t.Deprecated != null) return t.ShortName + "  (unused)";
+            return t.ShortName;
         }
 
         /// <summary>
