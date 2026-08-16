@@ -412,6 +412,19 @@ namespace BluePrince.RoomTools.Editor
         private static bool _catalogueTried;
 
         /// <summary>
+        /// Try the catalogue again on the next draw.
+        ///
+        /// The load is attempted once per domain reload, because failing repeatedly costs
+        /// a filesystem walk per repaint. That is the right default and the wrong one the
+        /// moment an author fixes the cause, so the repair path clears it rather than
+        /// making them reload the domain to see their own fix take effect.
+        /// </summary>
+        internal static void ForgetCatalogue()
+        {
+            _catalogueTried = false;
+        }
+
+        /// <summary>
         /// Load the catalogue once per domain. A failure is reported once and then
         /// remembered, so a missing file does not log on every repaint.
         /// </summary>

@@ -200,6 +200,12 @@ namespace BluePrince.RoomTools.Editor
                     MessageType.Warning);
             }
 
+            // Above the tree, because it explains a control the tree is about to draw in a
+            // degraded state - the "+ action" row falls back to a blank type when there is
+            // no catalogue, and an author meeting that with no explanation concludes the
+            // tool is broken.
+            BpCatalogueStatusGUI.Draw();
+
             BpFsmTreeGUI.Draw(src, _root, _expanded);
 
             if (BpFsmTreeGUI.Changed && BpFsmTreeGUI.Result != null)
