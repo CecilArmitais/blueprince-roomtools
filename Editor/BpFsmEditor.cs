@@ -143,6 +143,30 @@ namespace BluePrince.RoomTools.Editor
             // gets Undo for free, so the manual RecordObject/SetDirty is unnecessary.
             var src = json.stringValue ?? "";
 
+            // ── A QUEUED INSERT IS FLUSHED HERE, BEFORE ANYTHING IS DRAWN ──────────
+            //
+            // A GenericMenu callback runs outside OnGUI, so it can only RECORD its insert
+            // on the tree and raise a flag. Flushing that flag anywhere later splits the
+            // frame: Layout walks the old tree, the splice below produces a bigger one,
+            // and the Repaint that follows asks for controls Layout never created -
+            //     "Getting control 1's position in a group with only 1 controls"
+            //
+            // GATED ON Layout because Layout always runs first and Repaint replays what
+            // it recorded. Doing the splice here means both walk the same tree.
+            //
+            // Buttons need none of this: a click arrives on its own event, and the pass
+            // that handles it is followed by a fresh Layout and Repaint over the result.
+            // That is why removing, reordering and one-shape adds were never affected.
+            if (_root != null && BpFsmTreeGUI.HasQueued && Event.current.type == EventType.Layout)
+            {
+                BpFsmTreeGUI.ConsumeQueued();
+                src = BpJson.Write(src, _root);
+                json.stringValue = src;
+                _root = BpJson.Parse(src, out _parseError);
+                _parsedFrom = src;
+                _dangling = BpFsmTreeGUI.FindDangling(src, _root);
+            }
+
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUILayout.LabelField("Document", src.Length.ToString("N0") + " characters");

@@ -55,8 +55,22 @@ namespace BluePrince.RoomTools.Editor
         ///
         /// The first version set Changed directly in the callback and did nothing at
         /// all: the flag went up and back down between two reads of it.
+        ///
+        /// THE CALLER FLUSHES IT, NOT Draw. Consuming it here meant the insert landed
+        /// mid-pass: Layout walked the tree at its old size, the caller re-parsed to the
+        /// new one, and the Repaint that followed asked for controls Layout never made -
+        ///     "Getting control 1's position in a group with only 1 controls"
+        /// Draw cannot fix that from the inside, because by the time it runs the caller
+        /// has already handed it a tree. So the caller flushes on Layout, BEFORE drawing,
+        /// and both passes then walk the same tree.
         /// </summary>
         private static bool _queued;
+
+        /// <summary>A menu callback has recorded an insert that is not written yet.</summary>
+        public static bool HasQueued { get { return _queued; } }
+
+        /// <summary>Clear the flag. The caller does the splice - see <see cref="_queued"/>.</summary>
+        public static void ConsumeQueued() { _queued = false; }
 
         private const int MaxDepth = 40;
 
@@ -99,14 +113,6 @@ namespace BluePrince.RoomTools.Editor
             Changed = false;
             Result = null;
             if (root == null) return;
-
-            // Pick up anything a menu callback queued since the last pass. The edit is
-            // already on the tree; all this does is get it written.
-            if (_queued)
-            {
-                _queued = false;
-                Changed = true;
-            }
 
             // Built once per pass: a transition list would otherwise rebuild the state
             // names for every row.
