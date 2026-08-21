@@ -51,13 +51,23 @@ namespace BluePrince.RoomTools.Editor
         private List<string> _insertText;
         private List<int> _removed;
 
+        /// <summary>
+        /// A permutation of the original child indices, or null for natural order.
+        ///
+        /// Reordering is expressed here rather than by moving anything in Children,
+        /// because every child still has to point at its own ORIGINAL span - that is what
+        /// lets a moved element carry its exact source text across unchanged.
+        /// </summary>
+        private List<int> _order;
+
         public bool IsLeaf { get { return Kind != BpJsonKind.Object && Kind != BpJsonKind.Array; } }
 
         /// <summary>Whether anything has been inserted into or removed from this container.</summary>
         public bool HasStructuralEdits
         {
             get { return (_insertAt != null && _insertAt.Count > 0)
-                      || (_removed  != null && _removed.Count  > 0); }
+                      || (_removed  != null && _removed.Count  > 0)
+                      || IsReordered; }
         }
 
         /// <summary>
@@ -95,6 +105,75 @@ namespace BluePrince.RoomTools.Editor
             if (!_removed.Contains(index)) _removed.Add(index);
         }
 
+        /// <summary>
+        /// Move the child at <paramref name="from"/> so it sits at <paramref name="to"/>,
+        /// the other children closing up around it.
+        ///
+        /// ── WHY THIS EXISTS ──────────────────────────────────────────────────────
+        ///
+        /// For `actions`, ARRAY ORDER IS EXECUTION ORDER - FsmState.ActivateActions walks
+        /// the array by index and calls each one in turn. Without a move, changing what
+        /// happens midway through a state means deleting and re-adding everything below it.
+        ///
+        /// ── AND WHAT IT DOES NOT DISTURB ─────────────────────────────────────────
+        ///
+        /// Nothing is rewritten. Each child keeps its original span, so every moved
+        /// element carries its exact source text - only the order and the punctuation
+        /// between them changes.
+        ///
+        /// A move that lands where it started is a NO-OP, not an edit: it leaves the
+        /// container untouched so Write has nothing to rebuild, which matters because a
+        /// rebuild is what reflows an irregularly laid-out container.
+        /// </summary>
+        public void Move(int from, int to)
+        {
+            if (IsLeaf) throw new System.InvalidOperationException("cannot reorder a leaf");
+            var count = Children == null ? 0 : Children.Count;
+            if (from < 0 || from >= count)
+                throw new System.ArgumentOutOfRangeException("from", from, "outside 0.." + (count - 1));
+            if (to < 0 || to >= count)
+                throw new System.ArgumentOutOfRangeException("to", to, "outside 0.." + (count - 1));
+            if (from == to) return;
+
+            if (_order == null)
+            {
+                _order = new List<int>(count);
+                for (var i = 0; i < count; i++) _order.Add(i);
+            }
+
+            var moved = _order[from];
+            _order.RemoveAt(from);
+            _order.Insert(to, moved);
+        }
+
+        /// <summary>
+        /// Is the order actually different from the source's?
+        ///
+        /// Checked rather than inferred from _order being non-null, because moves compose
+        /// and can cancel: moving an element away and back leaves a list that is once
+        /// again the identity, and treating that as an edit would rebuild - and reflow -
+        /// a container nobody changed.
+        /// </summary>
+        internal bool IsReordered
+        {
+            get
+            {
+                if (_order == null) return false;
+                for (var i = 0; i < _order.Count; i++) if (_order[i] != i) return true;
+                return false;
+            }
+        }
+
+        /// <summary>The order children are emitted in: the permutation, or natural.</summary>
+        internal List<int> EmitOrder()
+        {
+            if (_order != null) return _order;
+            var natural = new List<int>();
+            var count = Children == null ? 0 : Children.Count;
+            for (var i = 0; i < count; i++) natural.Add(i);
+            return natural;
+        }
+
         internal bool IsRemoved(int index)
         {
             return _removed != null && _removed.Contains(index);
@@ -113,7 +192,7 @@ namespace BluePrince.RoomTools.Editor
 
         internal void ClearStructural()
         {
-            _insertAt = null; _insertText = null; _removed = null;
+            _insertAt = null; _insertText = null; _removed = null; _order = null;
         }
 
         /// <summary>The value exactly as the source spelled it.</summary>
@@ -272,8 +351,12 @@ namespace BluePrince.RoomTools.Editor
             // The surviving sequence: -1 marks inserted text, >=0 an original child.
             var slotIndex = new List<int>();
             var slotText = new List<string>();
-            for (var i = 0; i < count; i++)
+            // IN EMIT ORDER, which is natural unless something was moved. An insert stays
+            // attached to the child it was queued before, wherever that child now sits.
+            var order = n.EmitOrder();
+            for (var o = 0; o < order.Count; o++)
             {
+                var i = order[o];
                 foreach (var t in n.InsertsBefore(i)) { slotIndex.Add(-1); slotText.Add(t); }
                 if (!n.IsRemoved(i)) { slotIndex.Add(i); slotText.Add(null); }
             }
