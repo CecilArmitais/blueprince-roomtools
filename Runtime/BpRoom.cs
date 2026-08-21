@@ -113,9 +113,9 @@ namespace BluePrince.RoomTools
         // bool set from `FurySdkCheckPlatformId`). Both layers are applied every time;
         // on desktop the overlay is inactive, which is why the map shows this art.
         //
-        // Authoring for it is DEFERRED - see ROADMAP.md. Whether it is reachable at all
-        // outside a handheld build is unverified, and a field for an unproven feature is
-        // how dead settings accumulate. Each facing's art is used for both slots.
+        // Authoring for it is DEFERRED. Whether it is reachable at all outside a
+        // handheld build is unverified, and a field for an unproven feature is how
+        // dead settings accumulate. Each facing's art is used for both slots.
 
         // DECLARED IN ROTATION ORDER - N, E, S, W - because that is 0/90/180/270, which
         // is how BpRoomEditor labels them. The FIELD NAMES stay compass words: Unity
@@ -239,7 +239,7 @@ namespace BluePrince.RoomTools
         // how dead settings accumulate.
         //
         // The exporter still WRITES this, so the manifest is unchanged and the API keeps
-        // receiving an explicit value. See ROADMAP.md, "What RoomType selects".
+        // receiving an explicit value. What the other ten values select is unanswered.
         public const string RoomType = "Generic";
 
         // WALLS ARE ALWAYS DERIVED from the door markers - a side with a door is a
@@ -253,8 +253,8 @@ namespace BluePrince.RoomTools
         // which false was the right answer, so it was a footgun with no upside.
         //
         // What should eventually replace it is four per-wall dropdowns, Door / Window /
-        // Wall. That needs window support first, which is its own research task -
-        // see ROADMAP.md, "Wall configuration should be four dropdowns".
+        // Wall. That needs window support first, which is its own research task and
+        // is not started.
 
         // THE FALLBACK MATERIAL IS NOT AUTHORABLE EITHER, and for the same reason as
         // RoomType: a const, so no scene can carry a stale value from when it was a field.
@@ -323,7 +323,7 @@ namespace BluePrince.RoomTools
         // share.
         //
         // So one room disagrees and we cannot say why. Fixed at 10 until that is
-        // answered - see ROADMAP.md, "What Room.RoomSize actually controls".
+        // answered.
         public const float GridFootprint = 10f;
 
         /// <summary>

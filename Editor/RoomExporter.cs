@@ -463,7 +463,9 @@ namespace BluePrince.RoomTools.Editor
 
             // NOTHING IS EMITTED FOR THE HANDHELD OVERLAY. The API resolves an unnamed
             // overlay slot to the matching facing's card, which is what we want while
-            // authoring for it is deferred - see ROADMAP.md.
+            // authoring for it is deferred: whether the overlay is reachable at all
+            // outside a handheld build is unverified, and a field for an unproven
+            // feature is how dead settings accumulate.
 
             sb.Append("  \"pools\": [");
             for (var i = 0; i < room.Pools.Length; i++)
@@ -910,7 +912,8 @@ namespace BluePrince.RoomTools.Editor
         /// and its false branch returned Closed for every side - skipping the doorless
         /// case above along with everything else, which is precisely the unplaceable
         /// silent failure this method exists to prevent. The toggle is gone rather
-        /// than fixed; see ROADMAP.md for the four-dropdown replacement.
+        /// than fixed. What should eventually replace it is four per-wall dropdowns -
+        /// Door / Window / Wall - which needs window support first.
         /// </summary>
         private static string WallFor(List<DoorRecord> doors, string dir)
         {

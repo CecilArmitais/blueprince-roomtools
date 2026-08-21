@@ -530,7 +530,7 @@ namespace BluePrince.RoomTools.Editor
         /// 3. The gate is here because we cannot keep a room out of slot 1, not because the
         /// game cannot price it.
         ///
-        /// Lifting this needs slot 1 handled - see ROADMAP, "Gem support for outer rooms".
+        /// Lifting this needs a way to keep a room out of slot 1, which is unsolved.
         /// </summary>
         public static bool CanBeOuter(RoomShape shape, int gemCost)
         {
