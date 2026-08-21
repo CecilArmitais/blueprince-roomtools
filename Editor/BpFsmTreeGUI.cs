@@ -204,7 +204,7 @@ namespace BluePrince.RoomTools.Editor
 
             EditorGUILayout.BeginHorizontal();
             var nowOpen = EditorGUILayout.Foldout(open, label + "   (" + summary + ")", true);
-            var removed = RemoveButton(parent, index);
+            var removed = RowControls(parent, index);
             EditorGUILayout.EndHorizontal();
 
             if (removed) return;
@@ -240,7 +240,23 @@ namespace BluePrince.RoomTools.Editor
         /// remove from. Returns true when it was clicked, so the caller can stop drawing
         /// a row that is on its way out.
         /// </summary>
-        private static bool RemoveButton(BpJsonNode parent, int index)
+        /// <summary>
+        /// The per-row controls on an array element: move up, move down, remove.
+        ///
+        /// Returns true only when the row was REMOVED, because that is the one outcome
+        /// the caller must react to - it stops drawing a row whose node is going away. A
+        /// moved row is still perfectly valid and still drawn; only its index changed.
+        ///
+        /// ORDER IS NOT COSMETIC FOR ACTIONS. FsmState.ActivateActions walks the array by
+        /// index and calls each action in turn, so the order here is the order the game
+        /// runs them. It is presentational for states, events and variables, which is why
+        /// the buttons are offered on every array rather than only on actions.
+        ///
+        /// The arrows are DRAWN DISABLED at the ends rather than omitted. Skipping them
+        /// would make the control count differ between the first row and the rest, and
+        /// this file has already produced one control-count exception today.
+        /// </summary>
+        private static bool RowControls(BpJsonNode parent, int index)
         {
             if (parent == null || index < 0) return false;
 
@@ -255,6 +271,24 @@ namespace BluePrince.RoomTools.Editor
             // Arrays are the whole of Phase 2. Objects get add and remove together,
             // once keys are editable.
             if (parent.Kind == BpJsonKind.Object) return false;
+
+            var count = parent.Children == null ? 0 : parent.Children.Count;
+
+            using (new EditorGUI.DisabledScope(index <= 0))
+                if (GUILayout.Button(new GUIContent("▲", "Move up"),
+                                     EditorStyles.miniButton, GUILayout.Width(22)))
+                {
+                    parent.Move(index, index - 1);
+                    Changed = true;
+                }
+
+            using (new EditorGUI.DisabledScope(index >= count - 1))
+                if (GUILayout.Button(new GUIContent("▼", "Move down"),
+                                     EditorStyles.miniButton, GUILayout.Width(22)))
+                {
+                    parent.Move(index, index + 1);
+                    Changed = true;
+                }
 
             var hit = GUILayout.Button(
                 new GUIContent("−", "Remove this entry"),
@@ -509,7 +543,7 @@ namespace BluePrince.RoomTools.Editor
                 EditorGUILayout.BeginHorizontal();
                 var was = raw == "true";
                 var now = EditorGUILayout.Toggle(label, was);
-                var gone = RemoveButton(parent, index);
+                var gone = RowControls(parent, index);
                 EditorGUILayout.EndHorizontal();
                 if (!gone && now != was) { n.Edit = now ? "true" : "false"; Changed = true; }
                 return;
@@ -522,7 +556,7 @@ namespace BluePrince.RoomTools.Editor
                 // destroy the distinction the format exists to carry.
                 EditorGUILayout.BeginHorizontal();
                 EditorGUILayout.LabelField(label, "null");
-                RemoveButton(parent, index);
+                RowControls(parent, index);
                 EditorGUILayout.EndHorizontal();
                 return;
             }
@@ -533,7 +567,7 @@ namespace BluePrince.RoomTools.Editor
                 // control would reformat it on sight.
                 EditorGUILayout.BeginHorizontal();
                 var now = EditorGUILayout.DelayedTextField(label, raw);
-                var gone = RemoveButton(parent, index);
+                var gone = RowControls(parent, index);
                 EditorGUILayout.EndHorizontal();
                 if (gone) return;
 
@@ -557,7 +591,7 @@ namespace BluePrince.RoomTools.Editor
             {
                 EditorGUILayout.BeginHorizontal();
                 var drew = DrawChoice(n, label, text, declaringArray);
-                var gone = RemoveButton(parent, index);
+                var gone = RowControls(parent, index);
                 EditorGUILayout.EndHorizontal();
                 if (drew || gone) return;
             }
@@ -571,7 +605,7 @@ namespace BluePrince.RoomTools.Editor
             // paragraph reads as belonging to the paragraph rather than the entry.
             EditorGUILayout.BeginHorizontal();
             EditorGUILayout.LabelField(label);
-            var removed = RemoveButton(parent, index);
+            var removed = RowControls(parent, index);
             EditorGUILayout.EndHorizontal();
             if (removed) return;
 
